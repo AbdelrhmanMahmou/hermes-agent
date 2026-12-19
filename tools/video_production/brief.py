@@ -29,6 +29,7 @@ _LOGO_WORDS = ("لوجو", "شعار", "logo")
 _FONT_WORDS = ("خط", "فونت", "font")
 _AUDIO_WORDS = ("تسجيل", "صوت", "فويس", "voiceover", "recording")
 _VIDEO_WORDS = ("فيديو سابق", "الفيديو القديم", "previous video", "earlier video")
+_ASSET_WORDS = _LOGO_WORDS + _FONT_WORDS + _AUDIO_WORDS + _VIDEO_WORDS
 _TOPIC_WORDS = ("عن", "حول", "about")
 _COLOR_WORDS = ("لون", "color", "colour")
 
@@ -86,12 +87,21 @@ class Brief:
 
 
 def _after_word(tokens: list[str], index: int) -> str:
-    """The name following an asset word: up to two tokens that are not a stop word."""
+    """The name following an asset word: up to two tokens, stopping at the next keyword.
+
+    The stop matters: in "بلوجو C2Z بصوت التعليق" the logo is C2Z, and a name that runs on into
+    the next asset's keyword ("C2Z بصوت") looks for a file nobody has, then blames the user for
+    a logo he did give.
+    """
     name: list[str] = []
     for token in tokens[index + 1: index + 3]:
         clean = token.strip("،,.؟!\"'")
         if not clean or clean in _STOP:
             break
+        if bare(clean) in _ASSET_WORDS:
+            break  # the next asset starts here
+        if _DURATION_RE.search(clean) or clean.replace(".", "", 1).isdigit():
+            break  # a length is not part of a name
         name.append(clean)
     return " ".join(name)
 

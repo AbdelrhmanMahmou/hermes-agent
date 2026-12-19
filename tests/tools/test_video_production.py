@@ -293,3 +293,12 @@ def test_the_rendered_mixed_line_has_a_gap_on_both_sides_of_the_arabic_run():
         else:
             run += 1
     assert sum(1 for gap in gaps if gap >= 8) >= 2, f"gaps found: {gaps}"
+
+
+def test_a_second_asset_name_does_not_swallow_the_next_keyword(tmp_path):
+    """'بلوجو C2Z بصوت التعليق' names two assets; the logo is C2Z, not 'C2Z بصوت'."""
+    store = assets.AssetStore(tmp_path / "store")
+    parsed = brief.read(
+        "اعمل فيديو عن نمو المبيعات بلوجو C2Z بصوت التعليق لمدة 26 ثانية", store)
+    assert parsed.named_assets[:2] == ["C2Z", "التعليق"]
+    assert [item["name"] for item in parsed.missing] == ["C2Z", "التعليق"]
