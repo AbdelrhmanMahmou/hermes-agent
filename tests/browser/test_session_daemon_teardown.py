@@ -245,6 +245,14 @@ def test_lease_acquire_fails_closed_and_failed_reload_keeps_tracking(isolated_se
         assert idle is False
     monkeypatch.undo()
 
+    # A mixed-case lease filename (e.g. on case-insensitive macOS/Windows volumes) must still be matched.
+    mixed_lease = hl.acquire(pid_file.with_name(pid_file.name.upper()))
+    try:
+        with hl.expiry_window(pid_file, 0) as idle:
+            assert idle is False
+    finally:
+        hl.release(mixed_lease)
+
     # A denied directory scan (which Path.glob silently swallows) must also fail safe.
     monkeypatch.setattr("os.scandir", lambda *a, **kw: (_ for _ in ()).throw(PermissionError("denied")))
     with hl.expiry_window(pid_file, 0) as idle:

@@ -168,10 +168,10 @@ def expiry_window(pid_file: Path, idle_s: float) -> Generator[bool, None, None]:
         if not gated:
             yield False
             return
-        prefix = f"{pid_file.name}.lease-"
+        prefix = f"{pid_file.name}.lease-".lower()
         try:
             with os.scandir(pid_file.parent) as entries:
-                leases = [Path(entry.path) for entry in entries if entry.name.startswith(prefix)]
+                leases = [Path(entry.path) for entry in entries if entry.name.lower().startswith(prefix)]
         except FileNotFoundError:
             leases = []
         except OSError as exc:
