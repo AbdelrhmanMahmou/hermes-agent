@@ -180,3 +180,41 @@ def test_search_sees_a_note_written_after_the_first_search(root):
     mf.search(root, "تصميم")
     mf.write_note(root, "person", "omar", title="عمر", body="تصميم برضه")
     assert {note.id for note in mf.search(root, "تصميم")} == {"sara", "omar"}
+
+
+def test_two_supersedes_in_the_same_second_do_not_overwrite_each_other(root):
+    mf.write_note(root, "preference", "p1", title="p1", body="first")
+    first = mf.supersede(root, "preference", "p1", body="second", now=1_800_000_000)
+    first_id = mf.parse(first.read_text(encoding="utf-8")).id
+    second = mf.supersede(root, "preference", first_id, body="third", now=1_800_000_000)
+    second_id = mf.parse(second.read_text(encoding="utf-8")).id
+    assert first_id != second_id
+    assert "second" in mf.read_note(root, "preference", first_id).body
+    chain = mf.history(root, "preference", "p1")
+    assert [note.body.split()[0] for note in chain] == ["first", "second", "third"]
+
+
+def test_the_index_reads_the_notes_once_not_once_per_note(root, monkeypatch):
+    """Rendering the index used to walk every note again for each note: quadratic on a real store."""
+    for i in range(6):
+        mf.write_note(root, "person", f"p{i}", title=f"p{i}", body=f"[[p{(i + 1) % 6}]]")
+
+    calls = []
+    real = mf.notes
+
+    def counting(*args, **kwargs):
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(mf, "notes", counting)
+    text = mf.index(root)
+
+    assert len(calls) <= 2, f"notes() اتنده {len(calls)} مرة على 6 ملاحظات"
+    assert "بيرجع له: 1" in text
+
+
+def test_the_index_counts_backlinks_from_the_whole_store(root):
+    mf.write_note(root, "person", "sara", title="سارة", body="بتشتغل مع [[omar]]")
+    mf.write_note(root, "person", "omar", title="عمر", body="زميل [[sara]]")
+    text = mf.index(root)
+    assert text.count("بيرجع له: 1") == 2

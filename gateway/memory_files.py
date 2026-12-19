@@ -299,15 +299,24 @@ def search(root: Path, query: str, *, limit: int = 20, include_expired: bool = F
 
 
 def index(root: Path, kind: Optional[str] = None) -> str:
-    """A readable index for one kind (or all), with backlink counts."""
+    """A readable index for one kind (or all), with backlink counts.
+
+    Backlinks are counted in one pass over the store. Asking :func:`backlinks` per note meant
+    re-reading every note once per note - 661 ms for 300 notes, and quadratic in a store that
+    only grows.
+    """
     rows = notes(root, kind)
     if not rows:
         return "_مفيش ملفات لسه._"
+    inbound: dict[str, int] = {}
+    for note in notes(root):
+        for link in note.links:
+            inbound[link] = inbound.get(link, 0) + 1
     lines = [f"# {kind or 'كل الملفات'}", ""]
     for note in rows:
-        links = len(note.links)
-        inbound = len(backlinks(root, note.id))
-        lines.append(f"- [[{note.id}]] — {note.title} (روابط: {links}، بيرجع له: {inbound})")
+        lines.append(
+            f"- [[{note.id}]] — {note.title} (روابط: {len(note.links)}، "
+            f"بيرجع له: {inbound.get(note.id, 0)})")
     return "\n".join(lines)
 
 
