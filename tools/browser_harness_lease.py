@@ -21,13 +21,17 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator, Optional
+from typing import Generator, Optional
 
 from pm.filesystem import lock_fd, unlock_fd
 
 logger = logging.getLogger(__name__)
 
 _GATE_WAIT_S = 30.0  # a call waits this long for an in-progress expiry stop (a --reload takes up to 15 s)
+
+
+class LeaseUnavailableError(OSError):
+    """Raised when a browser-harness daemon lease or expiry gate cannot be acquired."""
 
 
 @dataclass
@@ -37,25 +41,33 @@ class Lease:
     activity: Path
 
 
+def _ensure_private_dir(parent: Path) -> None:
+    if not parent.exists():
+        parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if os.name == "posix":
+            with contextlib.suppress(OSError):
+                os.chmod(parent, 0o700)
+
+
 def _open_lock(path: Path) -> int:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    _ensure_private_dir(path.parent)
     return os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
 
 
 def _stamp(activity: Path) -> None:
     with contextlib.suppress(OSError):
-        activity.parent.mkdir(parents=True, exist_ok=True)
+        _ensure_private_dir(activity.parent)
         activity.touch()
         os.utime(activity, None)
 
 
 @contextlib.contextmanager
-def _gate(pid_file: Path, *, wait: bool) -> Iterator[bool]:
+def _gate(pid_file: Path, *, wait: bool) -> Generator[bool, None, None]:
     try:
         fd = _open_lock(Path(f"{pid_file}.expiry"))
     except OSError as exc:
         logger.debug("harness lease gate unavailable for %s: %s", pid_file, exc)
-        yield False  # a call proceeds anyway; expiry never stops what it cannot coordinate
+        yield False
         return
     try:
         held = lock_fd(fd, wait=wait, timeout=_GATE_WAIT_S if wait else 0)
@@ -69,21 +81,38 @@ def _gate(pid_file: Path, *, wait: bool) -> Iterator[bool]:
 
 
 def acquire(pid_file: Path) -> Lease:
-    """Hold a lease on the daemon behind ``pid_file`` for one call, and stamp its activity."""
+    """Hold a lease on the daemon behind ``pid_file`` for one call, and stamp its activity.
+
+    Fails closed (raises ``LeaseUnavailableError``) if the expiry gate or per-call lease cannot be
+    acquired so a call never runs unprotected while another process is stopping the daemon."""
     activity = Path(f"{pid_file}.activity")
     path = Path(f"{pid_file}.lease-{os.getpid()}-{uuid.uuid4().hex[:12]}")
-    fd = None
-    with _gate(pid_file, wait=True):
+    with _gate(pid_file, wait=True) as gated:
+        if not gated:
+            raise LeaseUnavailableError(f"Timed out waiting for browser daemon gate: {pid_file}")
+        fd: Optional[int] = None
+        locked = False
         try:
             fd = _open_lock(path)
             if not lock_fd(fd, wait=False):
-                os.close(fd)
-                fd = None
-        except OSError as exc:
-            logger.debug("harness lease unavailable for %s: %s", pid_file, exc)
-            fd = None
+                raise LeaseUnavailableError(f"Could not lock browser daemon lease: {path}")
+            locked = True
+        except BaseException as exc:
+            if fd is not None:
+                if locked:
+                    with contextlib.suppress(OSError):
+                        unlock_fd(fd)
+                with contextlib.suppress(OSError):
+                    os.close(fd)
+            with contextlib.suppress(OSError):
+                path.unlink()
+            if isinstance(exc, LeaseUnavailableError):
+                raise
+            if isinstance(exc, OSError):
+                raise LeaseUnavailableError(f"Browser daemon lease unavailable for {pid_file}: {exc}") from exc
+            raise
         _stamp(activity)
-    return Lease(fd, path if fd is not None else None, activity)
+    return Lease(fd, path, activity)
 
 
 def release(lease: Lease) -> None:
@@ -98,35 +127,57 @@ def release(lease: Lease) -> None:
 
 
 def _lease_held(path: Path) -> bool:
-    """Whether a live call holds ``path``; a lease nobody holds is removed."""
+    """Whether a live call holds ``path``; a lease nobody holds is removed after closing its handle.
+
+    Only ``FileNotFoundError`` means the lease disappeared; any other ``OSError`` fails safe (busy)."""
     try:
         fd = os.open(path, os.O_RDWR)
-    except OSError:
-        return False  # already gone
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        logger.debug("harness lease unreadable for %s (treating as held): %s", path, exc)
+        return True
+    stale = False
     try:
         if not lock_fd(fd, wait=False):
             return True
-        try:
-            with contextlib.suppress(OSError):
-                path.unlink()  # its call is over (or its process died)
-        finally:
-            unlock_fd(fd)
-        return False
+        stale = True
+        unlock_fd(fd)
+    except OSError as exc:
+        logger.debug("harness lease lock check failed for %s (treating as held): %s", path, exc)
+        return True
     finally:
         os.close(fd)
+    if stale:
+        # Unlink after closing fd (while _gate is held) so Windows does not deny deletion of an open file.
+        with contextlib.suppress(OSError):
+            path.unlink()
+    return False
 
 
 @contextlib.contextmanager
-def expiry_window(pid_file: Path, idle_s: float) -> Iterator[bool]:
+def expiry_window(pid_file: Path, idle_s: float) -> Generator[bool, None, None]:
     """Yield True when no process is using the daemon behind ``pid_file`` and none has for ``idle_s``
     seconds; the caller stops it inside the window, which no new call can enter."""
     with _gate(pid_file, wait=False) as gated:
         if not gated:
             yield False
             return
-        busy = any(_lease_held(p) for p in pid_file.parent.glob(f"{pid_file.name}.lease-*"))
         try:
-            stamped = Path(f"{pid_file}.activity").stat().st_mtime
-        except OSError:
+            leases = list(pid_file.parent.glob(f"{pid_file.name}.lease-*"))
+        except OSError as exc:
+            logger.debug("harness lease scan failed for %s (skipping expiry): %s", pid_file, exc)
+            yield False
+            return
+        if any(_lease_held(p) for p in leases):
+            yield False
+            return
+        try:
+            stamped: Optional[float] = Path(f"{pid_file}.activity").stat().st_mtime
+        except FileNotFoundError:
             stamped = None
-        yield not busy and (stamped is None or time.time() - stamped > idle_s)
+        except OSError as exc:
+            logger.debug("harness activity stat failed for %s (skipping expiry): %s", pid_file, exc)
+            yield False
+            return
+        yield stamped is None or time.time() - stamped > idle_s

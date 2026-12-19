@@ -216,3 +216,45 @@ def test_idle_expiry_keeps_a_daemon_another_process_is_using(isolated_sessions, 
     timeout[0] = 0
     lifecycle.cleanup_inactive_sessions()
     assert reloaded == ["shared"]
+
+
+def test_lease_acquire_fails_closed_and_failed_reload_keeps_tracking(isolated_sessions, monkeypatch, tmp_path):
+    """Fail-closed lease acquisition and retryable tracking on failed --reload (#121095)."""
+    from tools import browser_harness_lease as hl
+
+    pid_file = tmp_path / "private_rt" / "demo.pid"
+    lease = hl.acquire(pid_file)
+    try:
+        if hasattr(os := __import__("os"), "stat") and os.name == "posix":
+            assert (pid_file.parent.stat().st_mode & 0o777) == 0o700
+        # Gate contention must fail closed rather than returning an unlocked lease.
+        monkeypatch.setattr(hl, "lock_fd", lambda fd, wait=False, timeout=0: False)
+        with pytest.raises(hl.LeaseUnavailableError):
+            hl.acquire(pid_file)
+    finally:
+        monkeypatch.undo()
+        hl.release(lease)
+
+    # A non-ENOENT error opening a lease file must fail safe (treat as held, do not expire).
+    stale = Path(f"{pid_file}.lease-999-abc")
+    stale.write_text("", encoding="utf-8")
+    real_open = __import__("os").open
+    monkeypatch.setattr("os.open", lambda p, *a, **kw: (_ for _ in ()).throw(PermissionError("denied"))
+                        if str(p) == str(stale) else real_open(p, *a, **kw))
+    with hl.expiry_window(pid_file, 0) as idle:
+        assert idle is False
+    monkeypatch.undo()
+
+    # A failed --reload while pid_file exists must keep the daemon tracked for retry.
+    pid_file.write_text("12345", encoding="utf-8")
+    daemon = (str(pid_file.parent), "retry-me")
+    monkeypatch.setattr(bu_cli, "harness_pid_file", lambda env: pid_file)
+    monkeypatch.setattr(bu_cli, "_reload_daemons", lambda ds: False)
+    with bu_cli._driven_daemons_lock:
+        bu_cli._driven_daemons[daemon] = bu_cli.hermes_home_key()
+        bu_cli._daemon_last_use[daemon] = 0.0
+    assert bu_cli.expire_idle_daemon(daemon, 0) is False
+    assert daemon in bu_cli._driven_daemons
+    monkeypatch.setattr(bu_cli, "_reload_daemons", lambda ds: True)
+    assert bu_cli.expire_idle_daemon(daemon, 0) is True
+    assert daemon not in bu_cli._driven_daemons

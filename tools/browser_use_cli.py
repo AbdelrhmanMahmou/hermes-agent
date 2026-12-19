@@ -790,10 +790,13 @@ def expire_idle_daemon(daemon: tuple[str, ...], idle_s: float) -> bool:
         with harness_lease.expiry_window(pid_file, idle_s) as idle:
             if not idle:
                 return False
+            # Keep tracking until --reload confirms the stop (or the daemon pid file is already gone),
+            # so a transient CLI/config failure retries on the next sweep instead of leaking forever.
+            if _reload_daemons([daemon]) is False and pid_file.exists():
+                return False
             with _driven_daemons_lock:
                 _driven_daemons.pop(daemon, None)
                 _daemon_last_use.pop(daemon, None)
-            _reload_daemons([daemon])
             return True
 
 
@@ -831,20 +834,31 @@ def _own_harness_daemon_until_owned(env: dict) -> Optional[bool]:
     return None if _own_harness_daemon(env) is None else False
 
 
-def _reload_daemons(daemons) -> None:  # each ``daemon_identity`` daemon, with its own dirs
+def _reload_daemons(daemons) -> bool:  # each ``daemon_identity`` daemon, with its own dirs
     cmd = _find_cli() if daemons else None
     if not cmd:
-        return
+        return not daemons
     env = _base_subprocess_env()
+    all_ok = True
     for daemon in daemons:
         # The CLI imports the helpers, which load a workspace's agent_helpers.py and .env: --reload runs no approved
         # code, so it gets an empty workspace instead of the harness's default one (#157913).
-        with contextlib.suppress(OSError, subprocess.SubprocessError), tempfile.TemporaryDirectory() as empty:
-            _run_cli_killing_process_group([*cmd, "--reload"], "", {**daemon_env(env, daemon), "BH_AGENT_WORKSPACE": empty}, 15)
+        stopped = False
+        try:
+            with tempfile.TemporaryDirectory() as empty:
+                proc = _run_cli_killing_process_group(
+                    [*cmd, "--reload"], "", {**daemon_env(env, daemon), "BH_AGENT_WORKSPACE": empty}, 15,
+                )
+                stopped = getattr(proc, "returncode", 0) == 0
+        except (OSError, subprocess.SubprocessError):
+            stopped = False
+        if not stopped:
+            all_ok = False
         with _owned_daemon_groups_lock:
             pgid = _owned_daemon_groups.pop(daemon, None)
         if pgid is not None:
             release_process_group_once_empty(pgid)  # a daemon --reload failed to stop stays covered
+    return all_ok
 
 
 # Daemon identity (``daemon_identity``: its dirs + BU_NAME) -> process group of the harness daemon this
@@ -1059,7 +1073,10 @@ def browser_exec(code: str, session: str = "", timeout_s: int = _DEFAULT_TIMEOUT
     def dispatch() -> dict[str, Any]:
         _attach_vault_supervisor(env, task_id)
         daemon = daemon_identity(env)
-        lease = harness_lease.acquire(harness_pid_file(env))  # other processes' expiry sees this call
+        try:
+            lease = harness_lease.acquire(harness_pid_file(env))  # other processes' expiry sees this call
+        except harness_lease.LeaseUnavailableError as e:
+            return {"error_result": tool_error(f"Browser session '{daemon[-1]}' is busy or stopping; retry shortly ({e})")}
         try:  # from here on the lease and this call's registration are released however setup ends
             register_driven_daemon(daemon)
             if daemon[-1] not in _UNEXPIRED_DAEMON_NAMES:  # its idle expiry runs on the janitor, on every route
