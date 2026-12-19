@@ -790,10 +790,16 @@ def expire_idle_daemon(daemon: tuple[str, ...], idle_s: float) -> bool:
         with harness_lease.expiry_window(pid_file, idle_s) as idle:
             if not idle:
                 return False
-            # Keep tracking until --reload confirms the stop (or the daemon pid file is already gone),
-            # so a transient CLI/config failure retries on the next sweep instead of leaking forever.
-            if _reload_daemons([daemon]) is False and pid_file.exists():
-                return False
+            # Keep tracking until --reload confirms the stop (or pid_file.stat() confirms ENOENT),
+            # so a transient CLI/config/stat failure retries on the next sweep instead of leaking forever.
+            if _reload_daemons([daemon]) is False:
+                try:
+                    pid_file.stat()
+                    return False
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    return False
             with _driven_daemons_lock:
                 _driven_daemons.pop(daemon, None)
                 _daemon_last_use.pop(daemon, None)

@@ -70,7 +70,12 @@ def _gate(pid_file: Path, *, wait: bool) -> Generator[bool, None, None]:
         yield False
         return
     try:
-        held = lock_fd(fd, wait=wait, timeout=_GATE_WAIT_S if wait else 0)
+        try:
+            held = lock_fd(fd, wait=wait, timeout=_GATE_WAIT_S if wait else 0)
+        except OSError as exc:
+            logger.debug("harness lease gate lock failed for %s: %s", pid_file, exc)
+            yield False
+            return
         try:
             yield held
         finally:
@@ -163,8 +168,12 @@ def expiry_window(pid_file: Path, idle_s: float) -> Generator[bool, None, None]:
         if not gated:
             yield False
             return
+        prefix = f"{pid_file.name}.lease-"
         try:
-            leases = list(pid_file.parent.glob(f"{pid_file.name}.lease-*"))
+            with os.scandir(pid_file.parent) as entries:
+                leases = [Path(entry.path) for entry in entries if entry.name.startswith(prefix)]
+        except FileNotFoundError:
+            leases = []
         except OSError as exc:
             logger.debug("harness lease scan failed for %s (skipping expiry): %s", pid_file, exc)
             yield False

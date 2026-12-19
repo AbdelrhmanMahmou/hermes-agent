@@ -245,6 +245,12 @@ def test_lease_acquire_fails_closed_and_failed_reload_keeps_tracking(isolated_se
         assert idle is False
     monkeypatch.undo()
 
+    # A denied directory scan (which Path.glob silently swallows) must also fail safe.
+    monkeypatch.setattr("os.scandir", lambda *a, **kw: (_ for _ in ()).throw(PermissionError("denied")))
+    with hl.expiry_window(pid_file, 0) as idle:
+        assert idle is False
+    monkeypatch.undo()
+
     # A failed --reload while pid_file exists must keep the daemon tracked for retry.
     pid_file.write_text("12345", encoding="utf-8")
     daemon = (str(pid_file.parent), "retry-me")
