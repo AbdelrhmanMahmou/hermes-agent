@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from time import time as wall_time
 from typing import overload, Any, List, Mapping, MutableMapping, Optional, TypeVar
 
@@ -46,12 +47,16 @@ ABSORBED_MESSAGE_UIDS = "_absorbed_message_uids"
 # (``messages.tool_call_uid``). The provider-facing ``id`` is untouched; these never reach the wire.
 TOOL_CALL_UIDS = "_tool_call_uids"
 TOOL_CALL_UID = "_tool_call_uid"
+# The producing turn's token on a row the agent appends during that turn (in memory only): a flush collects the uid
+# of a row into ``_current_turn_uids`` only when it carries the current turn's token, never by position or text.
+TURN_TOKEN = "_turn_token"
+_CURRENT_TURN_TOKEN: ContextVar[Optional[str]] = ContextVar("hermes_current_turn_token", default=None)
 PERSISTENCE_ONLY_MESSAGE_FIELDS = frozenset(
     # Membership is the real contract, NOT the leading underscore: the chat-completions transport happens
     # to sweep underscore keys, but turn_context.py pops this set from every outgoing copy and a strict
     # backend 400s on any key it does not know.
     {"timestamp", "display_kind", "display_metadata", "_row_id", "_submit_row_session_id",
-     MERGED_TURN_PREFIX, MERGED_TURN_SPANS, MESSAGE_UID, ABSORBED_MESSAGE_UIDS, TOOL_CALL_UIDS, TOOL_CALL_UID,
+     MERGED_TURN_PREFIX, MERGED_TURN_SPANS, TURN_TOKEN, MESSAGE_UID, ABSORBED_MESSAGE_UIDS, TOOL_CALL_UIDS, TOOL_CALL_UID,
      # The alternation repair's row counts: an in-place compaction reads them off the live dict.
      MERGED_DURABLE_ROWS, UNNAMED_DURABLE_ROWS, RETIRED_DURABLE_ROWS}
 ) | REPAIR_BOOKKEEPING_FIELDS
@@ -350,5 +355,23 @@ def append_message(
     timestamp: Optional[float] = None,
 ) -> _Message:
     """Stamp and append one live transcript message."""
-    messages.append(stamp_message_timestamp(message, timestamp=timestamp))
+    messages.append(tag_turn_row(stamp_message_timestamp(message, timestamp=timestamp)))
+    return message
+
+
+def begin_turn_token(agent: Any) -> None:
+    """A fresh token for the turn ``agent`` starts; rows it appends on this thread carry it (``append_message``)."""
+    agent._current_turn_token = token = mint_uid()
+    _CURRENT_TURN_TOKEN.set(token)
+
+
+def current_turn_token() -> Optional[str]:
+    """The token of the turn running on this thread (captured by code that appends from worker threads)."""
+    return _CURRENT_TURN_TOKEN.get()
+
+
+def tag_turn_row(message: Any, token: Optional[str] = None) -> Any:
+    """``message`` marked as produced by the running turn (``token`` or this thread's); a row keeps the first mark."""
+    if (token := token or _CURRENT_TURN_TOKEN.get()) and isinstance(message, MutableMapping):
+        message.setdefault(TURN_TOKEN, token)
     return message
