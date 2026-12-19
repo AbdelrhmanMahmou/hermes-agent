@@ -324,6 +324,14 @@ matrix-e2ee = [
 # Lazy-installed by `hermes vault key migrate --to keychain`, so NOT in [all].
 keychain = ["keyring==25.7.0"]
 tts-premium = ["elevenlabs==1.59.0"]
+# Programmatic video production (tools/video_production): frames are drawn with Pillow (already a
+# base dependency), the mix is synthesised in numpy, and Arabic on a frame needs both shapers.
+# ffmpeg/ffprobe are external binaries, not Python packages - they must be on PATH.
+video = [
+  "numpy==2.5.5",
+  "arabic-reshaper>=3.0,<4",
+  "python-bidi>=0.6,<1",
+]
 voice = [
   # Local STT pulls in wheel-only transitive deps (ctranslate2, onnxruntime).
   # faster-whisper's closure is prebuilt-only and missing pieces on two
