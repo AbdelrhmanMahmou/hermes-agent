@@ -258,16 +258,20 @@ class GatewayInboundMixin(
                 return None
             # Past this point the sender is authorized and the message is going to a turn: the one
             # place where his own words are both identified and about to be used.
-            self._remember_owner_words(event, source)
+            self._remember_owner_words(event, source, is_internal=is_internal)
             return event, source, False
 
-    def _remember_owner_words(self, event: MessageEvent, source: SessionSource) -> None:
+    def _remember_owner_words(self, event: MessageEvent, source: SessionSource, *, is_internal: bool = False) -> None:
         """Keep the owner's own words for the nightly memory pass.
 
         Gated in gateway/memory_inbox.py on the pairing store and on a direct chat: a group
         member's message reaching the bot is not the owner's memory, and that mistake would be
-        silent. Never fails the turn it happens in.
+        silent. An internal event (a background-process notice, a heartbeat) is the system
+        talking, not him, so it is skipped here rather than at the call site - the rule belongs
+        with the rule above it. Never fails the turn it happens in.
         """
+        if is_internal:
+            return
         from gateway.memory_inbox import remember_authorized_turn
 
         try:

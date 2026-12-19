@@ -114,3 +114,18 @@ def test_a_store_that_cannot_answer_is_not_an_approval(root):
 
     assert inbox.remember_authorized_turn(_Broken(), _Source(), "نص", root=root) is False
     assert inbox.remember_authorized_turn(None, _Source(), "نص", root=root) is False
+
+
+def test_an_internal_notice_is_never_his_words(tmp_path, monkeypatch):
+    """A background-process notice is the system talking, not the owner."""
+    from gateway.run_inbound import GatewayInboundMixin
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    runner = type("R", (GatewayInboundMixin,), {"_pairing_store_for": lambda self, source: _Store(True)})()
+    event = type("E", (), {"text": "تمت العملية في الخلفية", "internal": True})()
+
+    runner._remember_owner_words(event, _Source(), is_internal=True)
+    assert inbox.drain(tmp_path / "memories") == []
+
+    runner._remember_owner_words(event, _Source(), is_internal=False)
+    assert [text for text, _at in inbox.drain(tmp_path / "memories")] == ["تمت العملية في الخلفية"]
