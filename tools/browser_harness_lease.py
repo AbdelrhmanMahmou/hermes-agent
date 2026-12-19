@@ -168,10 +168,26 @@ def expiry_window(pid_file: Path, idle_s: float) -> Generator[bool, None, None]:
         if not gated:
             yield False
             return
-        prefix = f"{pid_file.name}.lease-".lower()
+        exact = f"{pid_file.name}.lease-"
+        folded = exact.lower()
+        gate_path = Path(f"{pid_file}.expiry")
+
+        def _matches_daemon(name: str) -> bool:
+            if name.startswith(exact):
+                return True
+            if not name.lower().startswith(folded):
+                return False
+            # Case-different lease names share this daemon only when their expiry gate is the same file
+            # (case-insensitive macOS/Windows volumes); on case-sensitive Linux they are distinct daemons.
+            cand_gate = pid_file.parent / f"{name[:len(pid_file.name)]}.expiry"
+            try:
+                return os.path.samefile(gate_path, cand_gate)
+            except OSError:
+                return False
+
         try:
             with os.scandir(pid_file.parent) as entries:
-                leases = [Path(entry.path) for entry in entries if entry.name.lower().startswith(prefix)]
+                leases = [Path(entry.path) for entry in entries if _matches_daemon(entry.name)]
         except FileNotFoundError:
             leases = []
         except OSError as exc:

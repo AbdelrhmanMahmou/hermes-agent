@@ -245,11 +245,18 @@ def test_lease_acquire_fails_closed_and_failed_reload_keeps_tracking(isolated_se
         assert idle is False
     monkeypatch.undo()
 
-    # A mixed-case lease filename (e.g. on case-insensitive macOS/Windows volumes) must still be matched.
-    mixed_lease = hl.acquire(pid_file.with_name(pid_file.name.upper()))
+    # Case-distinct daemon names on case-sensitive filesystems must stay isolated (and on case-insensitive
+    # volumes where their expiry gates share an inode, they must treat each other as busy).
+    upper_pid = pid_file.with_name(pid_file.name.upper())
+    mixed_lease = hl.acquire(upper_pid)
     try:
+        same_fs_identity = False
+        try:
+            same_fs_identity = os.path.samefile(Path(f"{pid_file}.expiry"), Path(f"{upper_pid}.expiry"))
+        except OSError:
+            same_fs_identity = False
         with hl.expiry_window(pid_file, 0) as idle:
-            assert idle is False
+            assert idle is (not same_fs_identity)
     finally:
         hl.release(mixed_lease)
 
