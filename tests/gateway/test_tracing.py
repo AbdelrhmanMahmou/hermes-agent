@@ -202,7 +202,7 @@ def test_the_dispatch_seam_records_a_tool_span(wired, monkeypatch):
     monkeypatch.setattr(tool_executor, "_run_with_activity_heartbeat",
                         lambda _agent, _name, fn: fn())
     import tools.context as tool_context
-    import tools.mcp.elicitation as elicitation
+    from tools.mcp import elicitation
 
     monkeypatch.setattr(tool_context, "bound_tool_progress", lambda *_a, **_k: nullcontext())
     monkeypatch.setattr(elicitation, "bound_form_asker", lambda *_a, **_k: nullcontext())
@@ -233,3 +233,23 @@ def test_a_failing_tool_span_is_an_error_span(wired):
     agent._turn_span.finish()
     rows = tracing.read_trace(wired, agent._turn_span.trace_id)
     assert rows[1]["status"] == "error"
+
+
+def test_a_span_whose_parent_is_outside_the_read_is_still_shown(conn):
+    """Two spans can share a name; the tree must key on ids, not on the printed text."""
+    with tracing.span(conn, "turn") as parent:
+        with parent.child("tool.call"):
+            pass
+    orphan = tracing.span(conn, "tool.call", trace_id=parent.trace_id, parent_span_id="not-in-this-read")
+    orphan.finish()
+    rows = tracing.read_trace(conn, parent.trace_id)
+    text = tracing.render_tree(rows)
+    assert text.count("tool.call") == 2, text
+
+
+def test_a_span_name_with_a_space_does_not_break_the_tree(conn):
+    with tracing.span(conn, "turn") as parent:
+        with parent.child("tool.web search"):
+            pass
+    text = tracing.render_tree(tracing.read_trace(conn, parent.trace_id))
+    assert "tool.web search" in text

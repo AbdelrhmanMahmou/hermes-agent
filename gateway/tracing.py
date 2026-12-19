@@ -297,20 +297,26 @@ def render_tree(rows: list[dict[str, Any]]) -> str:
     for row in rows:
         children.setdefault(str(row.get("parent_span_id") or ""), []).append(row)
     lines: list[str] = []
+    drawn: set[str] = set()
+
+    def line_for(row: dict[str, Any], depth: int) -> str:
+        duration = row.get("duration_ms") or 0
+        status = "" if row.get("status") == "ok" else f" [{row.get('status')}]"
+        return f"{'  ' * depth}{row.get('name')} {duration:.0f}ms{status}"
 
     def walk(parent: str, depth: int) -> None:
         for row in children.get(parent, []):
-            duration = row.get("duration_ms") or 0
-            status = "" if row.get("status") == "ok" else f" [{row.get('status')}]"
-            lines.append(f"{'  ' * depth}{row.get('name')} {duration:.0f}ms{status}")
-            walk(str(row.get("span_id") or ""), depth + 1)
+            span_id = str(row.get("span_id") or "")
+            drawn.add(span_id)
+            lines.append(line_for(row, depth))
+            walk(span_id, depth + 1)
 
     walk("", 0)
-    # A span whose parent is outside this read still has to appear.
-    seen = {line.split()[0] for line in lines}
+    # A span whose parent is outside this read still has to appear. Keyed on the span id, not
+    # on the printed text: two spans can share a name, and a name can contain a space.
     for row in rows:
-        if str(row.get("name")) not in seen:
-            lines.append(f"{row.get('name')} {row.get('duration_ms') or 0:.0f}ms")
+        if str(row.get("span_id") or "") not in drawn:
+            lines.append(line_for(row, 0))
     return "\n".join(lines)
 
 
