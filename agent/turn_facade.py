@@ -185,18 +185,30 @@ class TurnFacadeMixin:
                 try:
                     if lease is not None:
                         lease.start()
-                    result = run_conversation(
-                        self, user_message, system_message, conversation_history, effective_task_id,
-                        stream_callback, persist_user_message,
-                        persist_user_timestamp=persist_user_timestamp,
-                        persist_user_display_kind=persist_user_display_kind,
-                        persist_user_display_metadata=persist_user_display_metadata,
-                        persist_user_platform_id=persist_user_platform_id,
-                        turn_author=turn_author,
-                        title_user_message=title_user_message,
-                        prelude=prelude,
-                        hold_silence_reply=hold_silence_reply,
-                    )
+                    # One span per turn, attached to the agent so its tool calls nest under it.
+                    # Off unless HERMES_TRACING_SPANS=1; recorded after the turn, never instead of it.
+                    from gateway import tracing
+
+                    self._turn_span = tracing.begin_turn_span(self, user_message)
+                    try:
+                        result = run_conversation(
+                            self, user_message, system_message, conversation_history, effective_task_id,
+                            stream_callback, persist_user_message,
+                            persist_user_timestamp=persist_user_timestamp,
+                            persist_user_display_kind=persist_user_display_kind,
+                            persist_user_display_metadata=persist_user_display_metadata,
+                            persist_user_platform_id=persist_user_platform_id,
+                            turn_author=turn_author,
+                            title_user_message=title_user_message,
+                            prelude=prelude,
+                            hold_silence_reply=hold_silence_reply,
+                        )
+                    except BaseException as exc:
+                        self._turn_span.fail(exc)
+                        raise
+                    finally:
+                        self._turn_span.finish()
+                        self._turn_span = None
                 finally:
                     # Post-loop relay/task finalization must not receive a late refresh interrupt;
                     # the interrupt clear itself waits for the thread join in the outer finally.

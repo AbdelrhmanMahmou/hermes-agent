@@ -724,10 +724,17 @@ def _dispatch_authorized_once(
     from tools.mcp.elicitation import bound_form_asker
     with bound_tool_progress(agent.tool_progress_callback, ref.name, ref.call_id), collect_dispatch_facts() as facts, \
             bound_form_asker(getattr(agent, "clarify_callback", None)), session_worktrees.recording_nested_calls(agent):
-        try:
-            return _run_with_activity_heartbeat(agent, ref.name, lambda: execute(ref.args))
-        finally:
-            state.facts = facts()
+        from gateway import tracing
+
+        # One span per tool call, under the turn's span (see gateway/tracing.py). Off unless
+        # HERMES_TRACING_SPANS=1: a turn that writes to the state db is a side effect the
+        # rotation worker's invariant forbids by default.
+        with tracing.tool_span(agent, ref.name, ref.args) as tool_span:
+            try:
+                return _run_with_activity_heartbeat(agent, ref.name, lambda: execute(ref.args))
+            finally:
+                state.facts = facts()
+                tool_span.attributes["data_use"] = sorted(getattr(state, "data_use", ()) or ())
 
 
 @turn_tool_tally.track_attempt
