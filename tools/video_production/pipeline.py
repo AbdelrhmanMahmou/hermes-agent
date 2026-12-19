@@ -130,7 +130,8 @@ def preflight(spec: VideoSpec) -> list[str]:
 
 
 def produce_from_brief(sentence: str, out_dir: Path, *, store: Optional[assets.AssetStore] = None,
-                       work_dir: Optional[Path] = None) -> ProductionReport:
+                       work_dir: Optional[Path] = None,
+                       seconds: Optional[float] = None) -> ProductionReport:
     """His sentence in, a video out - or a plain refusal naming what is missing.
 
     Nothing is invented on the way: :func:`brief.read` looks every named asset up in the store,
@@ -143,7 +144,7 @@ def produce_from_brief(sentence: str, out_dir: Path, *, store: Optional[assets.A
         report.checks["brief_complete"] = False
         report.notes.append(parsed.refusal())
         return report
-    spec = brief_mod.to_spec(parsed)
+    spec = brief_mod.to_spec(parsed, seconds=seconds)
     report.expected_duration = spec.duration
     return produce(spec, out_dir, work_dir=work_dir)
 
