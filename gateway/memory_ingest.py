@@ -153,6 +153,7 @@ def apply(root, candidates: Iterable[Candidate], *, source: str = "conversation"
     """
     written: list[str] = []
     skipped: list[str] = []
+    revived: list[str] = []
     for candidate in candidates:
         if not candidate.quote or not candidate.note_id:
             skipped.append(candidate.note_id or "?")
@@ -164,7 +165,16 @@ def apply(root, candidates: Iterable[Candidate], *, source: str = "conversation"
             stamp = datetime.fromtimestamp(candidate.at).strftime("%Y-%m-%d")
         evidence = f"  \n  _(المصدر: {source}{(' ' + stamp) if stamp else ''})_"
         if existing and candidate.quote in existing.body:
-            skipped.append(candidate.note_id)  # already recorded from this same quote
+            if memory_files.is_current(existing, now=candidate.at or None):
+                skipped.append(candidate.note_id)  # already recorded from this same quote
+                continue
+            # He said it again after it stopped being true: a new interval, not a duplicate.
+            # Reviving it through supersede() keeps the old text and the reason it went away.
+            memory_files.supersede(
+                root, candidate.kind, existing.id, body=existing.body,
+                title=existing.title, reason="اتقال تاني", now=candidate.at or None,
+            )
+            revived.append(f"{candidate.kind}/{candidate.note_id}")
             continue
         body = (existing.body + "\n" if existing and existing.body else "") + body_line + evidence
         try:
@@ -178,4 +188,4 @@ def apply(root, candidates: Iterable[Candidate], *, source: str = "conversation"
             skipped.append(candidate.note_id)
             continue
         written.append(f"{candidate.kind}/{candidate.note_id}")
-    return {"written": written, "skipped": skipped}
+    return {"written": written, "skipped": skipped, "revived": revived}

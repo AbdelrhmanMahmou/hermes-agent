@@ -91,3 +91,34 @@ def test_two_arabic_decisions_do_not_overwrite_each_other(root):
     assert len({c.note_id for c in cands}) == 2
     mi.apply(root, cands)
     assert len(mf.notes(root, "decision")) == 2
+
+
+def test_saying_a_superseded_fact_again_makes_it_true_again(root):
+    """A fact he restates later is true again, whichever way the pass records it."""
+    mf.write_note(root, "preference", "lang", title="اللغة", body="- التقارير بالعربي دايماً")
+    mf.supersede(root, "preference", "lang", body="- التقارير بالإنجليزي دايماً", now=1_800_000_000)
+    assert mf.search(root, "بالعربي", now=1_800_000_100) == []
+
+    mi.apply(root, mi.extract([mi.Message(text="عايز التقارير بالعربي دايماً", at=1_800_000_500)]))
+
+    hits = mf.search(root, "بالعربي", now=1_800_000_600)
+    assert hits, "الحقيقة اللي قالها تاني لسه مش شغالة"
+    assert any(mf.is_current(note, now=1_800_000_600) for note in hits)
+
+
+def test_the_same_sentence_again_revives_the_note_it_belongs_to(root):
+    """The exact same words map to the same id: that note is revived, not skipped as a duplicate."""
+    text = "عايز التقارير بالعربي دايماً"
+    candidate = mi.extract([mi.Message(text=text, at=1_800_000_000)])[0]
+    mf.write_note(root, candidate.kind, candidate.note_id, title=candidate.title, body=f"- {text}")
+    mf.supersede(root, candidate.kind, candidate.note_id, body=f"- {text}", now=1_800_000_100)
+    assert not mf.is_current(mf.read_note(root, candidate.kind, candidate.note_id), now=1_800_000_200)
+
+    result = mi.apply(root, mi.extract([mi.Message(text=text, at=1_800_000_500)]))
+
+    assert result["revived"] == [f"{candidate.kind}/{candidate.note_id}"], result
+    # Reviving goes through supersede(), so the chain keeps both intervals and the newest is current.
+    chain = mf.history(root, candidate.kind, candidate.note_id)
+    assert len(chain) == 3
+    assert mf.is_current(chain[-1], now=1_800_000_600)
+    assert any(note.id == chain[-1].id for note in mf.search(root, "بالعربي", now=1_800_000_600))
