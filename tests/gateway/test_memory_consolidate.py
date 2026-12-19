@@ -8,6 +8,7 @@ import pytest
 
 from gateway import memory_consolidate as mc
 from gateway import memory_files as mf
+from gateway import memory_inbox as inbox
 
 
 @pytest.fixture()
@@ -122,3 +123,17 @@ def test_a_stale_workstream_is_reported_not_touched(root):
     report = mc.run(root, now=1_800_000_000)
     assert "w1" in report["stale"]
     assert mf.is_current(mf.read_note(root, "workstream", "w1"), now=1_800_000_000)
+
+
+def test_a_failed_ingest_does_not_lose_the_pending_messages(root, monkeypatch):
+    """The inbox is emptied only after the words were actually recorded."""
+    from gateway import memory_ingest
+
+    inbox.remember("عايز التقارير تبقى بالعربي دايماً", at=1_800_000_000, root=root)
+
+    def explode(*_args, **_kwargs):
+        raise RuntimeError("الكتابة وقعت")
+
+    monkeypatch.setattr(memory_ingest, "apply", explode)
+    mc.run(root, now=1_800_000_001)
+    assert inbox.drain(root) == [("عايز التقارير تبقى بالعربي دايماً", 1_800_000_000.0)]

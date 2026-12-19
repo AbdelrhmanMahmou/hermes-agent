@@ -106,11 +106,13 @@ def remember_authorized_turn(pairing_store, source, text: str, *, at: Optional[f
     return remember(text, at=at, root=root)
 
 
-def drain(root: Path, *, limit: int = 2000) -> list[tuple[str, float]]:
-    """Take the pending messages out of the inbox, oldest first.
+def drain(root: Path, *, limit: int = 2000, delete: bool = True) -> list[tuple[str, float]]:
+    """Read the pending messages, oldest first; with *delete* the file is emptied as well.
 
-    The file is emptied only after its contents were read, and a line that does not parse is
-    dropped rather than failing the pass: one bad byte must not stop memory from being kept.
+    A caller that must not lose a message (the nightly pass, which writes notes from these)
+    passes ``delete=False`` and calls :func:`clear` once the words are safely recorded. A line
+    that does not parse is dropped rather than failing the pass: one bad byte must not stop
+    memory from being kept.
     """
     path = inbox_path(Path(root))
     if not path.exists():
@@ -139,8 +141,19 @@ def drain(root: Path, *, limit: int = 2000) -> list[tuple[str, float]]:
         except (TypeError, ValueError):
             at = 0.0
         out.append((text, at))
+    if delete:
+        clear(root)
+    return out[-limit:]
+
+
+def clear(root: Path) -> bool:
+    """Empty the inbox. Returns whether it is gone; a missing inbox is already clear."""
+    path = inbox_path(Path(root))
     try:
         path.unlink()
+    except FileNotFoundError:
+        return True
     except OSError as exc:
         logger.debug("memory inbox could not be emptied: %s", exc)
-    return out[-limit:]
+        return False
+    return True

@@ -136,17 +136,22 @@ def run(root: Path, *, now: Optional[float] = None) -> dict[str, Any]:
 
 
 def _drain_inbox(root: Path) -> list[str]:
-    """Turn the pending owner messages into notes. Returns what was written."""
-    pending = memory_inbox.drain(root)
+    """Turn the pending owner messages into notes. Returns what was written or revived.
+
+    The inbox is emptied only after the notes exist: a failure here must leave his words where
+    the next pass can find them, and it must not stop the repairs below from running.
+    """
+    pending = memory_inbox.drain(root, delete=False)
     if not pending:
         return []
     messages = [memory_ingest.Message(text=text, at=at, role="owner") for text, at in pending]
     try:
         result = memory_ingest.apply(root, memory_ingest.extract(messages))
-    except (OSError, ValueError) as exc:
-        logger.debug("memory ingest skipped: %s", exc)
+    except Exception as exc:  # a broken ingest keeps the inbox, never aborts the pass
+        logger.debug("memory ingest skipped, inbox kept: %s", exc)
         return []
-    return list(result.get("written") or [])
+    memory_inbox.clear(root)
+    return list(result.get("written") or []) + list(result.get("revived") or [])
 
 
 def _mtime(path: str) -> float:
