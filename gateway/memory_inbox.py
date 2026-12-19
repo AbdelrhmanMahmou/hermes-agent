@@ -76,6 +76,36 @@ def remember_owner_turn(is_owner: bool, text: str, *, at: Optional[float] = None
     return remember(text, at=at, root=root)
 
 
+_GROUP_CHAT_TYPES = frozenset({"group", "supergroup", "forum", "channel"})
+
+
+def remember_authorized_turn(pairing_store, source, text: str, *, at: Optional[float] = None,
+                             root: Optional[Path] = None) -> bool:
+    """Record a message only when it is the owner's own: paired sender, direct conversation.
+
+    This is the closest thing this version has to an owner predicate. A sender in the pairing
+    store was approved individually by the operator, which is who the owner is on a
+    single-user agent; a group member reaches the bot through a chat grant, not as the owner,
+    so a group conversation is refused outright. An allowlist-only deployment therefore keeps
+    no memory here: a missing note is recoverable, a guest's words in his memory are not.
+    """
+    platform = getattr(getattr(source, "platform", None), "value", "") or ""
+    user_id = str(getattr(source, "user_id", "") or "")
+    chat_type = str(getattr(source, "chat_type", "") or "").strip().lower()
+    if not user_id or chat_type in _GROUP_CHAT_TYPES:
+        return False
+    approved = getattr(pairing_store, "is_approved", None)
+    if not callable(approved):
+        return False
+    try:
+        if not approved(platform, user_id):
+            return False
+    except Exception as exc:  # a pairing store that cannot answer is not an approval
+        logger.debug("memory inbox approval check failed: %s", exc)
+        return False
+    return remember(text, at=at, root=root)
+
+
 def drain(root: Path, *, limit: int = 2000) -> list[tuple[str, float]]:
     """Take the pending messages out of the inbox, oldest first.
 

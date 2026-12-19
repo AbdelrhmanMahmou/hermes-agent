@@ -68,3 +68,49 @@ def test_a_second_pass_does_not_record_the_same_words_twice(root):
     first = mc.run(root, now=1_800_000_001)
     second = mc.run(root, now=1_800_000_002)
     assert first["ingested"] and second["ingested"] == []
+
+
+# ── the owner gate at the live seam ─────────────────────────────────────────
+
+
+class _Source:
+    def __init__(self, platform="whatsapp", user_id="201227269960", chat_type="dm"):
+        self.platform = type("P", (), {"value": platform})()
+        self.user_id = user_id
+        self.chat_type = chat_type
+
+
+class _Store:
+    def __init__(self, approved=True):
+        self.approved = approved
+
+    def is_approved(self, platform, user_id):
+        return self.approved
+
+
+def test_a_paired_sender_in_a_direct_chat_is_kept(root):
+    assert inbox.remember_authorized_turn(_Store(True), _Source(), "بحب القهوة السادة", at=1, root=root)
+    assert inbox.drain(root) == [("بحب القهوة السادة", 1.0)]
+
+
+def test_an_unpaired_sender_is_refused(root):
+    assert inbox.remember_authorized_turn(_Store(False), _Source(), "أنا المالك", root=root) is False
+    assert inbox.drain(root) == []
+
+
+def test_a_group_conversation_is_refused_even_when_paired(root):
+    assert inbox.remember_authorized_turn(_Store(True), _Source(chat_type="group"), "كلام في جروب", root=root) is False
+    assert inbox.drain(root) == []
+
+
+def test_a_sender_with_no_id_is_refused(root):
+    assert inbox.remember_authorized_turn(_Store(True), _Source(user_id=""), "بلا هوية", root=root) is False
+
+
+def test_a_store_that_cannot_answer_is_not_an_approval(root):
+    class _Broken:
+        def is_approved(self, platform, user_id):
+            raise RuntimeError("pairing store down")
+
+    assert inbox.remember_authorized_turn(_Broken(), _Source(), "نص", root=root) is False
+    assert inbox.remember_authorized_turn(None, _Source(), "نص", root=root) is False

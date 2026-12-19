@@ -256,7 +256,25 @@ class GatewayInboundMixin(
             if not getattr(event, "_bot_loop_admitted", False) and not (
                     self._admit_bot_message_for_source(source) and self._admit_bot_chain(event)):
                 return None
+            # Past this point the sender is authorized and the message is going to a turn: the one
+            # place where his own words are both identified and about to be used.
+            self._remember_owner_words(event, source)
             return event, source, False
+
+    def _remember_owner_words(self, event: MessageEvent, source: SessionSource) -> None:
+        """Keep the owner's own words for the nightly memory pass.
+
+        Gated in gateway/memory_inbox.py on the pairing store and on a direct chat: a group
+        member's message reaching the bot is not the owner's memory, and that mistake would be
+        silent. Never fails the turn it happens in.
+        """
+        from gateway.memory_inbox import remember_authorized_turn
+
+        try:
+            store = self._pairing_store_for(source)
+        except Exception:
+            store = None
+        remember_authorized_turn(store, source, getattr(event, "text", ""))
 
     def _hm_estop_turn_allowed(self, event: MessageEvent, source: SessionSource) -> bool:
         """Whether a turn may bypass the global emergency stop: pause blocks NEW agent turns, never
