@@ -4140,6 +4140,7 @@ def _start_gateway_housekeeping(
     from gateway.run_housekeeping_disk import (
         housekeeping_media_caches, housekeeping_paste_sweep, housekeeping_settled_results,
         housekeeping_scratch_prune, maybe_post_auto_prune_prompt, tend_reserve)
+    from gateway.run_housekeeping_memory import consolidate_memory_files
     from hermes_cli.plugins_idle_tasks import IdleTaskFence
     chores: list[tuple[int, str, Any]] = [
         # First every tick: re-stamp ``updated_at`` in gateway_state.json so it is a real heartbeat.
@@ -4154,7 +4155,10 @@ def _start_gateway_housekeeping(
     chores += [
         (5, "Channel directory refresh", lambda: adapters and _housekeeping_channel_directory(adapters, loop)),
         (60, "Media cache cleanup", housekeeping_media_caches),
-        (60, "Paste sweep", housekeeping_paste_sweep), (1, "Disk reserve", tend_reserve)]
+        (60, "Paste sweep", housekeeping_paste_sweep), (1, "Disk reserve", tend_reserve),
+        # Hourly tick, daily inside: repairs memory headers, closes duplicates and drains the
+        # owner-message inbox. Per served profile: every profile has its own memories/ directory.
+        (60, "Memory files consolidation", profile_scoped_chore(runner, consolidate_memory_files))]
     # Low disk + auto-prune undecided: ask on the home channel (two syscalls; snoozed per post).
     chores.append((1, "Auto-prune low-disk prompt", lambda: maybe_post_auto_prune_prompt(runner, loop)))
     if cron_provider is not None:
