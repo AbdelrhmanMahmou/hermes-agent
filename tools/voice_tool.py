@@ -208,6 +208,42 @@ def search_voices(query: str) -> dict[str, Any]:
             "local_matches": local_matches, "total_installed": len(installed)}
 
 
+def _save_voice_choice(chosen: str, voice: str) -> None:
+    """Store the choice where it belongs: the speaker's own file, or the install config.
+
+    A voice is personal, so when the runtime told us who is speaking the choice goes into their
+    own tts.json (the same file the reader layers over the defaults). Only a turn with no identity
+    writes the install-wide config, which is the owner's own single-user setup.
+    """
+    from tools.tts_tool import _voice_override_path
+
+    path = _voice_override_path()
+    if path is not None:
+        try:
+            current = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            current = {}
+        if not isinstance(current, dict):
+            current = {}
+        if chosen == "default":
+            current.setdefault("edge", {})["voice"] = voice
+        else:
+            current.setdefault("scenarios", {}).setdefault(chosen, {})["voice"] = voice
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(current, ensure_ascii=False, indent=1), encoding="utf-8")
+        return
+    from hermes_cli.config import load_config, save_config
+
+    config = load_config()
+    tts = config.setdefault("tts", {})
+    if chosen == "default":
+        tts.setdefault("edge", {})["voice"] = voice
+    else:
+        tts.setdefault("scenarios", {}).setdefault(chosen, {})["voice"] = voice
+    # merge_existing: a partial config here must not drop every other section
+    save_config(config, merge_existing=True)
+
+
 def voice_tool(action: str, voice: str = "", text: str = "", speed: Optional[float] = None,
                scope: str = "default", query: str = "", preview: bool = False) -> str:
     """List, audition, set or use a voice. Returns JSON; never a voice that is not installed."""
@@ -348,14 +384,7 @@ def voice_tool(action: str, voice: str = "", text: str = "", speed: Optional[flo
             }, ensure_ascii=False)
         chosen = (scope or "default").strip().lower()
         try:
-            config = load_config()
-            tts = config.setdefault("tts", {})
-            if chosen == "default":
-                tts.setdefault("edge", {})["voice"] = voice
-            else:
-                tts.setdefault("scenarios", {}).setdefault(chosen, {})["voice"] = voice
-            # merge_existing: a partial config here must not drop every other section
-            save_config(config, merge_existing=True)
+            _save_voice_choice(chosen, voice)
         except Exception as exc:  # a config write that failed is not a default that changed
             return tool_error(f"مقدرتش أحفظ الصوت الافتراضي: {exc}")
         return json.dumps({"success": True, "scope": chosen, "voice": voice,
