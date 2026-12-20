@@ -60,7 +60,7 @@ def recall_memory(query: str, *, root: Optional[Path] = None, limit: int = 4,
                 continue  # private unless the owner shared it: looks like it was never there
         title = getattr(note, "title", None) or getattr(note, "id", "")
         body = re.sub(r"\s+", " ", str(getattr(note, "body", "") or ""))[:220]
-        lines.append(f"- {title}: {body}".rstrip())
+        lines.append(f"- {note_id} · {title}: {body}".rstrip())
     return lines
 
 

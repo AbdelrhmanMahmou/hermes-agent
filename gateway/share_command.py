@@ -108,14 +108,17 @@ def find_note(root: Optional[Path], item: str):
         if note.id == wanted or note.id == item.strip():
             return note, []
     lowered = str(item).strip().lower()
-    by_title = [note for note in every
-                if lowered in (note.title or "").lower() or lowered in [a.lower() for a in note.aliases]]
-    if len(by_title) == 1:
-        return by_title[0], []
+    # A title that the words name exactly is decisive; a word that merely appears inside a title or
+    # a body is not, because several notes can mention it.
+    exact = [note for note in every
+             if lowered in {(note.title or "").lower(), note.id.lower()}
+             or lowered in [a.lower() for a in note.aliases]]
     hits = memory_files.search(Path(root), item, limit=6)
+    if len(exact) == 1:
+        return exact[0], []
     if len(hits) == 1:
         return hits[0], []
-    return None, (by_title or hits)
+    return None, (exact or hits)
 
 
 def _describe(request: ShareRequest, note, *, chat_id: str) -> str:
