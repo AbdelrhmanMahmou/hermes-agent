@@ -49,7 +49,7 @@ def _consume_abandoned_task(task: asyncio.Task) -> None:
     """Observe a detached task's terminal exception to avoid noisy loop logs."""
     try:
         task.exception()
-    except asyncio.CancelledError:
+    except asyncio.CancelledError:  # allow-swallow: a cancelled task has no exception to observe
         pass
     except Exception:
         logger.debug("Abandoned Telegram init task failed after timeout", exc_info=True)
@@ -1110,7 +1110,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
                 return False
             if isinstance(error, (NetworkError, TimedOut)):
                 return True
-        except ImportError:
+        except ImportError:  # allow-swallow: without telegram's error types this falls through to OSError
             pass
         return isinstance(error, OSError)
 
@@ -1543,7 +1543,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
             task.add_done_callback(self._background_tasks.discard)
             task.add_done_callback(_consume_abandoned_task)
         except Exception:
-            pass
+            logger.debug("Telegram: the orphan close could not be scheduled", exc_info=True)
 
     def _fence_polling(self) -> None:
         """Mark polling closed: no progress accepted, send path degraded."""
@@ -1900,7 +1900,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
                     await self._go_fatal_network(message, "[%s] %s (likely CLOSE-WAIT socket)", self.name, message)
                     return False
         except Exception:
-            pass
+            logger.debug("Telegram: the updater stop deadline could not be measured", exc_info=True)
         return True
 
     def _restart_polling_in_task(self, coro) -> None:
@@ -6279,8 +6279,8 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
                     text_content = raw_bytes.decode("utf-8")
                     display_name = re.sub(r'[^\w.\- ]', '_', original_filename or f"document{ext or '.txt'}")
                     inline_item_text(event, f"[Content of {display_name}]:\n{text_content}")
-                except UnicodeDecodeError:
-                    pass  # binary — agent has the cached path
+                except UnicodeDecodeError:  # allow-swallow: binary; the agent has the cached path
+                    pass
         except Exception as e:
             logger.warning("[Telegram] Failed to cache document: %s", _redact_telegram_error_text(e), exc_info=True)
             await self._surface_media_cache_failure(msg, event, "attachment", e, display_name=getattr(doc, "file_name", None) or None)
