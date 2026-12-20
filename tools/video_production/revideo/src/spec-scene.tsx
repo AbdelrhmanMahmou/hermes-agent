@@ -11,6 +11,7 @@ const data = spec as unknown as {
   size?: {x: number; y: number};
   audio?: string;
 };
+console.log('[spec]', JSON.stringify(data).slice(0, 90), '| fps', data.fps, '| scenes', data.scenes.length);
 const W = data.size?.x ?? 1080;
 const H = data.size?.y ?? 1920;
 
@@ -66,24 +67,22 @@ function sceneFor(entry: SceneSpec, index: number) {
       </Layout>,
     );
 
-    yield* all(card().scale(1, 0.4, easeOutCubic), card().opacity(1, 0.35, easeOutCubic));
-    yield* all(title().opacity(1, 0.5, easeOutCubic), title().y(card().y(), 0.5, easeOutCubic));
-    yield* rule().width(W * 0.6, 0.5, easeOutCubic);
-
-    if (bars.length && barRefs.length) {
-      const values = bars[0].values ?? [];
-      const peak = Math.max(...values, 1);
-      yield* all(
-        ...barRefs.map((bar, barIndex) =>
-          bar().height((H * 0.22 * (values[barIndex] ?? 0)) / peak, 0.5, easeOutCubic),
-        ),
-      );
-    }
-
-    // The animation above is 1.4 s of yields (0.4 card + 0.5 title + 0.5 rule), plus 0.5 for
-    // the bars. Counting anything else makes every scene short and the narration gets cut.
-    const spent = 1.4 + (barRefs.length ? 0.5 : 0);
-    yield* waitFor(Math.max(0.2, entry.seconds - spent));
+    // One `all()` that also waits out the scene's length: `all` runs until the longest thread
+    // finishes, so the scene lasts exactly `entry.seconds` no matter how long each animation
+    // turns out to be. Subtracting an assumed animation length is what made every scene short.
+    const values = bars.length ? (bars[0].values ?? []) : [];
+    const peak = Math.max(...values, 1);
+    yield* all(
+      card().scale(1, 0.4, easeOutCubic),
+      card().opacity(1, 0.35, easeOutCubic),
+      title().opacity(1, 0.5, easeOutCubic),
+      title().y(card().y(), 0.5, easeOutCubic),
+      rule().width(W * 0.6, 0.5, easeOutCubic),
+      ...barRefs.map((bar, barIndex) =>
+        bar().height((H * 0.22 * (values[barIndex] ?? 0)) / peak, 0.5, easeOutCubic),
+      ),
+      waitFor(Math.max(0.2, entry.seconds)),
+    );
   });
 }
 
