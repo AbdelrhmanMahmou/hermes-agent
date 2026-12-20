@@ -4023,6 +4023,29 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         return SendResult(success=bool(message_id), message_id=str(message_id) if message_id else None,
                           error=None if message_id else "poll accepted with no message id")
 
+    async def send_download_poll(
+        self, chat_id: str, menu: list, session_key: str, on_choice, metadata: Optional[dict[str, Any]] = None,
+    ) -> SendResult:
+        """Ask which quality he wants as a poll, and hand the pick back as a menu number.
+
+        This is the one call the download flow needs: `media_download` probes the source and
+        returns its menu; this turns that menu into a poll whose answer maps back to the menu
+        number the tool expects, so he picks with a tap and nothing has to be typed.
+        """
+        from tools.media_download_tool import poll_options
+
+        options = poll_options([item for item in (menu or []) if isinstance(item, dict)])
+        if len(options) < 2:
+            return SendResult(success=False, error="a poll needs at least two options")
+
+        def answered(label: str, index: int) -> None:
+            number = index + 1  # poll options are built in menu order, so the index is the pick
+            outcome = on_choice(number, label)
+            return outcome
+
+        return await self.send_poll(
+            chat_id, "أنزّل أنهي واحدة؟", options, session_key, answered, metadata=metadata)
+
     async def _handle_poll_answer(self, update: Any, _context: Any) -> None:
         """Turn a poll tap into the value the caller asked for."""
         answer = getattr(update, "poll_answer", None)
