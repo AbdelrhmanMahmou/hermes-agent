@@ -71,7 +71,11 @@ def test_his_reply_reopens_it(tmp_path, monkeypatch):
     adapter = _Adapter()
     asyncio.run(run_once(tmp_path, lambda platform: adapter, now=datetime(2026, 12, 21, 10, 40)))
     note_message(tmp_path, "telegram-111", "telegram", "chat-1", now=datetime(2026, 12, 21, 10, 0))
-    asyncio.run(run_once(tmp_path, lambda platform: adapter, now=datetime(2026, 12, 21, 11, 40)))
+    async def says_yes(situation):
+        return True
+
+    asyncio.run(run_once(tmp_path, lambda platform: adapter, now=datetime(2026, 12, 21, 11, 40),
+                         ask_model=says_yes))
     assert len(adapter.sent) == 2
     assert store.load().unanswered is True
 

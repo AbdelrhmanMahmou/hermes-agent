@@ -11,11 +11,36 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional
 
-from gateway.presence_checkin import (PresenceIndex, PresenceStore, due, mark_sent)
+from gateway.presence_checkin import (PresenceIndex, PresenceStore, due_with_judgement,
+                                      mark_sent)
 
 logger = logging.getLogger(__name__)
 
 CHECK_SECONDS = 300  # how often the loop looks; the gap itself is what decides
+
+
+async def cheap_judge(situation: dict) -> bool:
+    """The one case a rule cannot settle, asked of the cheapest model that can answer it.
+
+    Routing is by task name, so the auxiliary model configured for ``presence_check`` is what runs
+    here - the small tier - and the expensive model is never spent on a yes/no about a silence.
+    """
+    from agent.auxiliary_client import async_call_llm
+    import json
+
+    prompt = (
+        "A person is usually reachable around this hour and has gone quiet. Should the assistant "
+        "reach out with a short warm voice note now, or stay silent?\n"
+        f"Situation: {json.dumps(situation, ensure_ascii=False)}\n"
+        'Answer with JSON only: {"reach_out": true or false}')
+    try:
+        response = await async_call_llm(task="presence_check", temperature=0.0, max_tokens=20,
+                                        messages=[{"role": "user", "content": prompt}])
+    except Exception:
+        return False
+    content = getattr(response, "content", None) or getattr(response, "text", "") or ""
+    text = str(content).strip().lower()
+    return '"reach_out": true' in text or text in {"true", "yes"}
 
 
 def _talked_today(store: PresenceStore, now: datetime) -> bool:
@@ -69,7 +94,7 @@ async def speak_checkin(adapter, chat_id: str, line: str) -> tuple[bool, Optiona
 
 
 async def run_once(base: Path, adapter_for: Callable[[str], Any], now: Optional[datetime] = None,
-                   rng=None) -> list[dict[str, Any]]:
+                   rng=None, ask_model=None) -> list[dict[str, Any]]:
     """One pass over the enabled identities; returns what was sent, for the log and for tests."""
     moment = now or datetime.now()
     index = PresenceIndex(base)
@@ -80,7 +105,9 @@ async def run_once(base: Path, adapter_for: Callable[[str], Any], now: Optional[
         if not state.enabled:
             index.remove(key)
             continue
-        line = due(state, moment, talked_today=_talked_today(store, moment), rng=rng)
+        line = await due_with_judgement(
+            state, moment, talked_today=_talked_today(store, moment), rng=rng,
+            ask_model=ask_model if ask_model is not None else cheap_judge)
         if not line:
             continue
         adapter = adapter_for(entry.get("platform") or state.platform)

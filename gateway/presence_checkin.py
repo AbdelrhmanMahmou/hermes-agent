@@ -47,10 +47,16 @@ class PresenceState:
     # hour of day -> how many messages landed in that hour, and the silences seen before them
     hours: dict = field(default_factory=dict)
     silences: list = field(default_factory=list)
+    days: list = field(default_factory=list)
     extra: dict = field(default_factory=dict)
 
 
 MIN_SAMPLES_PER_HOUR = 2
+MIN_DAYS = 3             # below this the model is a guess, and a guess stays silent
+COLD_START_HOURS = (9, 22)   # a sensible human day, used only until his own pattern is known
+COLD_START_SILENCE = 150.0   # and it waits longer than a learned rhythm would
+COLD_START_FACTOR = 2.0      # conservative on purpose: err toward saying nothing in week one
+CLEAR_FACTOR = 2.6           # beyond this the rule settles it; no model call is worth it
 PRESENT_SHARE = 0.35      # an hour he uses at least this much of his busiest hour is "him being around"
 NIGHT_SHARE = 0.1         # below this he is normally asleep: silence there is not absence
 JITTER = (1.25, 2.1)      # how much longer than usual the silence must run, varying each time
@@ -66,6 +72,8 @@ def _median(values: list[float]) -> Optional[float]:
 
 def observe(state: "PresenceState", now: datetime) -> "PresenceState":
     """Learn from one message: which hour he talks in, and how long the silence before it ran."""
+    if now.date().isoformat() not in (state.days or []):
+        state.days = (list(state.days or []) + [now.date().isoformat()])[-60:]
     bucket = str(now.hour)
     entry = dict(state.hours.get(bucket) or {"count": 0, "silences": []})
     entry["count"] = int(entry.get("count") or 0) + 1
@@ -115,6 +123,50 @@ def typical_silence(state: "PresenceState", hour: int) -> float:
     return own if own is not None else (overall if overall is not None else 90.0)
 
 
+def observed_days(state: "PresenceState") -> int:
+    """How many distinct days the model has seen; the confidence measure for everything else."""
+    return len(set(state.days or []))
+
+
+def is_confident(state: "PresenceState") -> bool:
+    """Enough evidence to trust the learned pattern; otherwise the cold-start default stands."""
+    return bool(state.hours) and observed_days(state) >= MIN_DAYS
+
+
+def presence_profile(state: "PresenceState", hour: int) -> tuple[bool, float]:
+    """``(is he usually around, how long his silence normally runs)`` for this hour.
+
+    Cold start answers from a human default and waits longer; once there is evidence the learned
+    pattern answers, and the default is gone rather than blended in.
+    """
+    if not is_confident(state):
+        start, end = COLD_START_HOURS
+        return (start <= hour <= end, COLD_START_SILENCE)
+    return (is_usually_present(state, hour), typical_silence(state, hour))
+
+
+def judge(state: "PresenceState", now: datetime, *, rng: Optional[random.Random] = None) -> str:
+    """``fire``, ``silent`` or ``ask``: the rule answers whenever it can, the model only when not."""
+    hour = now.hour
+    if not state.enabled or state.unanswered or in_quiet_hours(now):
+        return "silent"
+    if is_confident(state) and is_his_night(state, hour):
+        return "silent"
+    present, typical = presence_profile(state, hour)
+    if not present:
+        return "silent"
+    last = _parse(state.last_message_at)
+    if last is None:
+        return "silent"
+    gap_minutes = (now - last).total_seconds() / 60.0
+    factor = COLD_START_FACTOR if not is_confident(state) else 1.0
+    if gap_minutes < typical * _jitter(state.cycle, rng) * factor:
+        return "silent"
+    if is_confident(state) and gap_minutes >= typical * CLEAR_FACTOR:
+        return "fire"
+    return "fire" if not is_confident(state) and gap_minutes >= typical * COLD_START_FACTOR else "ask"
+
+
 def _jitter(cycle: int, rng: Optional[random.Random] = None) -> float:
     picker = rng or random.Random(cycle * 7919 + 13)
     return picker.uniform(*JITTER)
@@ -122,29 +174,51 @@ def _jitter(cycle: int, rng: Optional[random.Random] = None) -> float:
 
 def due(state: "PresenceState", now: datetime, *, talked_today: bool = False,
         rng: Optional[random.Random] = None) -> Optional[str]:
-    """The line to say now, or None: a check-in fires when he is missing at his usual hour.
-
-    Not a timer: the trigger is the learned rhythm. If this hour is one he barely uses, or his
-    silence is still inside what is normal for it, nothing is sent - and one unanswered nudge is
-    the whole allowance.
-    """
-    if not state.enabled or state.unanswered:
-        return None
-    hour = now.hour
-    if is_his_night(state, hour) or in_quiet_hours(now):
-        return None
-    if not is_usually_present(state, hour):
+    """The line to say now, or None, decided by the rule alone (``ask`` counts as silence here)."""
+    if judge(state, now, rng=rng) != "fire":
         return None
     last = _parse(state.last_message_at)
     if last is None:
         return None
     gap = now - last
-    gap_minutes = gap.total_seconds() / 60.0
-    if gap_minutes < typical_silence(state, hour) * _jitter(state.cycle, rng):
+    if talked_today and is_confident(state) and gap >= timedelta(hours=WARM_GAP_HOURS):
+        return None  # he has been talking today: no long-absence message on top of it
+    return tone_for(gap.total_seconds() / 3600.0, state.cycle, rng=rng)
+
+
+async def due_with_judgement(state: "PresenceState", now: datetime, *, talked_today: bool = False,
+                             rng: Optional[random.Random] = None,
+                             ask_model=None) -> Optional[str]:
+    """``due`` plus the one case a rule cannot settle: an ambiguous silence goes to a cheap model.
+
+    ``ask_model`` is an async callable taking the situation and returning True/False; a missing
+    callable, an error or an unsure answer all mean silence, never a guess.
+    """
+    verdict = judge(state, now, rng=rng)
+    if verdict == "silent":
         return None
-    if talked_today and gap >= timedelta(hours=WARM_GAP_HOURS):
-        return None
-    return tone_for(gap_minutes / 60.0, state.cycle, rng=rng)
+    if verdict == "ask":
+        if ask_model is None:
+            return None
+        last = _parse(state.last_message_at)
+        if last is None:
+            return None
+        situation = {
+            "hour": now.hour, "gap_minutes": round((now - last).total_seconds() / 60.0),
+            "usual_silence_minutes": round(typical_silence(state, now.hour)),
+            "confident": is_confident(state), "last_messages_today": int(
+                ((state.hours or {}).get(str(now.hour)) or {}).get("count") or 0)}
+        try:
+            if not await ask_model(situation):
+                return None
+        except Exception:
+            return None
+        last = _parse(state.last_message_at)
+        gap = now - last
+        if talked_today and is_confident(state) and gap >= timedelta(hours=WARM_GAP_HOURS):
+            return None
+        return tone_for(gap.total_seconds() / 3600.0, state.cycle, rng=rng)
+    return due(state, now, talked_today=talked_today, rng=rng)
 
 
 def _parse(stamp: Optional[str]) -> Optional[datetime]:
@@ -174,7 +248,8 @@ class PresenceStore:
             unanswered=bool(raw.get("unanswered", False)),
             cycle=int(raw.get("cycle") or 0),
             platform=str(raw.get("platform") or ""), chat_id=str(raw.get("chat_id") or ""),
-            hours=dict(raw.get("hours") or {}), silences=list(raw.get("silences") or []))
+            hours=dict(raw.get("hours") or {}), silences=list(raw.get("silences") or []),
+            days=list(raw.get("days") or []))
 
     def save(self, state: PresenceState) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -182,7 +257,7 @@ class PresenceStore:
             "enabled": state.enabled, "last_message_at": state.last_message_at,
             "last_checkin_at": state.last_checkin_at, "unanswered": state.unanswered,
             "cycle": state.cycle, "platform": state.platform, "chat_id": state.chat_id,
-            "hours": state.hours, "silences": state.silences[-200:]},
+            "hours": state.hours, "silences": state.silences[-200:], "days": state.days[-60:]},
             ensure_ascii=False, indent=1), encoding="utf-8")
 
     def set_enabled(self, enabled: bool) -> PresenceState:

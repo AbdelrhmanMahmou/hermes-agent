@@ -85,3 +85,56 @@ def test_it_is_off_until_he_turns_it_on(tmp_path):
     state = PresenceStore(tmp_path).load()
     assert state.enabled is False
     assert due(state, datetime(2026, 12, 20, 12, 0)) is None
+
+
+def test_cold_start_is_conservative_and_silent():
+    """No evidence yet: a human default, and it waits longer than it will once it knows him."""
+    from gateway.presence_checkin import COLD_START_SILENCE, is_confident, judge
+    state = PresenceState(enabled=True, last_message_at="2026-12-20T09:00:00")
+    assert is_confident(state) is False
+    assert judge(state, datetime(2026, 12, 20, 12, 0)) == "silent"          # 3h, still inside
+    assert judge(state, datetime(2026, 12, 20, 17, 0)) == "fire"            # past the default
+    assert COLD_START_SILENCE > 90
+
+
+def test_the_rule_settles_the_clear_cases_without_a_model():
+    from gateway.presence_checkin import judge
+    state = _learned()
+    state.last_message_at = datetime(2026, 12, 17, 10, 0).isoformat()
+    assert judge(state, datetime(2026, 12, 17, 3, 0)) == "silent"            # his night
+    assert judge(state, datetime(2026, 12, 17, 10, 20)) == "silent"          # normal silence
+    assert judge(state, datetime(2026, 12, 17, 14, 0)) == "silent"           # not his hour
+
+
+def test_the_ambiguous_band_asks_the_cheap_model():
+    import asyncio
+    from gateway.presence_checkin import due_with_judgement, judge
+    state = _learned()
+    state.last_message_at = datetime(2026, 12, 17, 9, 30).isoformat()
+    moment = datetime(2026, 12, 17, 11, 40)  # inside his hour, past typical but under CLEAR_FACTOR
+    assert judge(state, moment) in {"ask", "fire"}
+    asked = {}
+
+    async def says_no(situation):
+        asked.update(situation)
+        return False
+
+    assert asyncio.run(due_with_judgement(state, moment, ask_model=says_no)) is None
+    assert asked["hour"] == 11
+
+    async def says_yes(situation):
+        return True
+
+    assert asyncio.run(due_with_judgement(state, moment, ask_model=says_yes)) is not None
+
+
+def test_no_model_call_when_the_rule_is_clear():
+    import asyncio
+    from gateway.presence_checkin import due_with_judgement
+
+    def must_not_be_called(situation):  # pragma: no cover - failing here is the test
+        raise AssertionError("the model was asked something the rule already settled")
+
+    state = _learned()
+    assert asyncio.run(due_with_judgement(state, datetime(2026, 12, 17, 3, 0),
+                                          ask_model=must_not_be_called)) is None
