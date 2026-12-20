@@ -147,6 +147,10 @@ TOOLSETS = {
         "another - the engine stays a swappable command",
         ["voice"],
     ),
+    "prayer": _ts(
+        "Prayer times for a city and day, computed locally: no API, no key, no credit",
+        ["prayer_times"],
+    ),
     "media_download": _ts(
         "Media download: fetch a video or audio track from a link with yt-dlp (Unlicense), "
         "at best quality, into a known folder",
