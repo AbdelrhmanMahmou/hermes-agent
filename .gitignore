@@ -361,3 +361,10 @@ infografico/
 /pm/.lock.json.lock
 
 apps/desktop/.dist-build*
+
+# Vendored Well Architected CLI build output (scripts/wa builds it on first run).
+/vendor/well-architected/node_modules/
+/vendor/well-architected/packages/*/node_modules/
+/vendor/well-architected/packages/*/dist/
+/vendor/well-architected/packages/*/*.tsbuildinfo
+/vendor/well-architected/.wa-build.lock

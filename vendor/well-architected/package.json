@@ -1,0 +1,19 @@
+{
+  "name": "well-architected",
+  "version": "1.0.2",
+  "private": true,
+  "description": "Engineering skills and CLI for coding agents",
+  "license": "MIT",
+  "scripts": {
+    "prepare": "husky",
+    "build": "npm run build --workspace @well-architected/core && npm run build --workspace well-architected-cli",
+    "test": "npm run build && node --test packages/core/tests/*.test.mjs packages/cli/tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "husky": "^9.1.7"
+  },
+  "workspaces": [
+    "packages/core",
+    "packages/cli"
+  ]
+}

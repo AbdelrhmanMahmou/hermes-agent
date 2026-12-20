@@ -60,7 +60,9 @@ class RepoIndex:
         with self._lock:
             if self._tracked_py is not None:
                 return self._tracked_py
-        py = [rel for rel in self.tracked_files() if rel.endswith(".py")]
+        # Vendored trees are not ours to guard: their scripts are third-party code, judged upstream.
+        py = [rel for rel in self.tracked_files()
+              if rel.endswith(".py") and not rel.startswith("vendor/")]
         with self._lock:
             self._tracked_py = py
             return py

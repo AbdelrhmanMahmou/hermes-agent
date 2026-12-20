@@ -1,0 +1,29 @@
+{
+  "name": "well-architected-cli",
+  "version": "1.0.2",
+  "description": "Well Architected command-line tools: skill routing, agent evaluation, handoff, delegation, project memory, and decision guardrails.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "wa": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && npm --prefix ../core run build && tsc -p tsconfig.json",
+    "prepack": "npm run build",
+    "test": "npm run build && node --test tests/*.test.mjs ../core/tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@well-architected/core": "1.0.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  }
+}

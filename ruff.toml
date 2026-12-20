@@ -33,6 +33,8 @@ exclude = [
     ".venv",
     ".vscode",
     "__pypackages__",
+    # Vendored third-party code: not ours to lint, and fixing it would diverge from upstream.
+    "vendor",
   ]
 
 # Allow fix for all enabled rules (when `--fix`) is provided.
