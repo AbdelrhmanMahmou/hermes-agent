@@ -30,6 +30,8 @@ from PIL import Image
 from tools.video_production import assemble, assets, audio, brief as brief_mod, frames, sync
 from tools.video_production.spec import VideoSpec
 
+logger = logging.getLogger(__name__)
+
 # The mix's own reference level, before loudness normalisation.
 VOICE_GAIN = 1.0
 BED_GAIN = 1.0

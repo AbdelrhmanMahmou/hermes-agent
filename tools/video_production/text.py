@@ -62,8 +62,10 @@ def shape(text: str) -> str:
     if raqm_available() or not any(fonts.is_arabic(char) for char in str(text or "")):
         return str(text or "")
     try:
-        import arabic_reshaper
-        from bidi.algorithm import get_display
+        # Optional extras: a host without them renders Latin and refuses Arabic, so they are
+        # imported where the shaping happens, never at module load.
+        import arabic_reshaper  # health: allow PLC0415 -- optional shaping extras, imported only when Arabic is drawn
+        from bidi.algorithm import get_display  # health: allow PLC0415 -- the other half of the same optional pair
     except ImportError as exc:  # a missing shaper must be said, not worked around
         raise ShapingUnavailable(
             "Arabic text needs arabic_reshaper and python-bidi; install them or render Latin only"

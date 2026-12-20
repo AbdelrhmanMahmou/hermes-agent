@@ -8,7 +8,7 @@ through :mod:`text` so Arabic is shaped and mixed lines keep their spacing.
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Optional
 
@@ -136,51 +136,99 @@ def _draw_blocks(draw: ImageDraw.ImageDraw, spec: VideoSpec, scene: Scene, box,
         y += found.height
 
 
+@dataclass(frozen=True)
+class _Placement:
+    """Where one element sits in this frame, and how far into its own animation it is."""
+
+    cx: float
+    cy: float
+    width: float
+    height: float
+    colour: tuple
+    reached: float
+
+
+def _draw_stroke(draw, spec: VideoSpec, element: Element, box: _Placement) -> None:
+    path = [(box.cx - box.width / 2, box.cy + box.height / 3),
+            (box.cx - box.width / 6, box.cy - box.height / 4),
+            (box.cx + box.width / 6, box.cy + box.height / 6),
+            (box.cx + box.width / 2, box.cy - box.height / 3)]
+    draw_mod.stroke(draw, path, box.reached, box.colour, width=max(4, int(spec.width * 0.008)))
+
+
+def _draw_arrow(draw, spec: VideoSpec, element: Element, box: _Placement) -> None:
+    draw_mod.arrow(draw, (box.cx - box.width / 2, box.cy + box.height / 3),
+                   (box.cx + box.width / 2, box.cy - box.height / 3),
+                   box.reached, box.colour, width=max(4, int(spec.width * 0.008)),
+                   head=spec.width * 0.035)
+
+
+def _draw_rule(draw, spec: VideoSpec, element: Element, box: _Placement) -> None:
+    draw_mod.rule(draw, box.cy, box.cx - box.width / 2, box.cx + box.width / 2, box.reached,
+                  box.colour, width=max(4, int(spec.width * 0.010)),
+                  from_right=element.from_right)
+
+
+def _draw_bars(draw, spec: VideoSpec, element: Element, box: _Placement) -> None:
+    draw_mod.bars(draw, (box.cx - box.width / 2, box.cy - box.height / 2,
+                         box.cx + box.width / 2, box.cy + box.height / 2),
+                  element.values or [1.0], box.reached, box.colour)
+
+
+def _draw_ring(draw, spec: VideoSpec, element: Element, box: _Placement) -> None:
+    draw_mod.ring(draw, (box.cx, box.cy), box.width / 2, box.reached, box.colour,
+                  width=max(4, int(spec.width * 0.010)))
+
+
+def _draw_frame(draw, spec: VideoSpec, element: Element, box: _Placement) -> None:
+    draw_mod.frame(draw, (box.cx - box.width / 2, box.cy - box.height / 2,
+                          box.cx + box.width / 2, box.cy + box.height / 2),
+                   box.reached, box.colour, width=max(4, int(spec.width * 0.008)))
+
+
+def _draw_tick(draw, spec: VideoSpec, element: Element, box: _Placement) -> None:
+    draw_mod.tick(draw, (box.cx, box.cy), box.width, box.reached, box.colour,
+                  width=max(6, int(spec.width * 0.012)))
+
+
+def _draw_counter(draw, spec: VideoSpec, element: Element, box: _Placement) -> None:
+    shown = draw_mod.counter(element.number, box.reached)
+    text_mod.draw_line(draw, shown, xy=(box.cx, box.cy), size=int(spec.width * 0.16),
+                       fill=box.colour, ink_top=int(box.cy - spec.width * 0.08),
+                       overrides=_overrides(spec))
+    if element.label:
+        text_mod.draw_line(draw, element.label, xy=(box.cx, box.cy),
+                           size=int(spec.width * 0.045), fill=box.colour,
+                           ink_top=int(box.cy + spec.width * 0.10), overrides=_overrides(spec))
+
+
+# kind -> the primitive that draws it. A new shape is one row here and one function above;
+# nothing else in the module has to learn about it.
+_ELEMENT_DRAWERS = {
+    "stroke": _draw_stroke,
+    "arrow": _draw_arrow,
+    "rule": _draw_rule,
+    "bars": _draw_bars,
+    "ring": _draw_ring,
+    "frame": _draw_frame,
+    "tick": _draw_tick,
+    "counter": _draw_counter,
+}
+
+
 def _draw_element(draw: ImageDraw.ImageDraw, spec: VideoSpec, scene: Scene, element: Element,
                   progress: float) -> None:
     """Draw one element at its own point in its own animation."""
     reached = motion.ease_out(motion.local(progress, element.start, element.span))
     if reached <= 0:
         return
-    colour = tuple(element.colour or scene.accent) + (255,)
-    cx = element.at[0] * spec.width
-    cy = element.at[1] * spec.height
-    width = element.size * spec.width
-    height = element.size * spec.width
-    if element.kind == "stroke":
-        path = [(cx - width / 2, cy + height / 3), (cx - width / 6, cy - height / 4),
-                (cx + width / 6, cy + height / 6), (cx + width / 2, cy - height / 3)]
-        draw_mod.stroke(draw, path, reached, colour, width=max(4, int(spec.width * 0.008)))
-    elif element.kind == "arrow":
-        draw_mod.arrow(draw, (cx - width / 2, cy + height / 3), (cx + width / 2, cy - height / 3),
-                       reached, colour, width=max(4, int(spec.width * 0.008)),
-                       head=spec.width * 0.035)
-    elif element.kind == "rule":
-        draw_mod.rule(draw, cy, cx - width / 2, cx + width / 2, reached, colour,
-                      width=max(4, int(spec.width * 0.010)),
-                      from_right=element.from_right)
-    elif element.kind == "bars":
-        draw_mod.bars(draw, (cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2),
-                      element.values or [1.0], reached, colour)
-    elif element.kind == "ring":
-        draw_mod.ring(draw, (cx, cy), width / 2, reached, colour,
-                      width=max(4, int(spec.width * 0.010)))
-    elif element.kind == "frame":
-        draw_mod.frame(draw, (cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2),
-                       reached, colour, width=max(4, int(spec.width * 0.008)))
-    elif element.kind == "tick":
-        draw_mod.tick(draw, (cx, cy), width, reached, colour,
-                      width=max(6, int(spec.width * 0.012)))
-    elif element.kind == "counter":
-        shown = draw_mod.counter(element.number, reached)
-        text_mod.draw_line(draw, shown, xy=(cx, cy), size=int(spec.width * 0.16),
-                           fill=colour, ink_top=int(cy - spec.width * 0.08),
-                           overrides=_overrides(spec))
-        if element.label:
-            text_mod.draw_line(draw, element.label, xy=(cx, cy), size=int(spec.width * 0.045),
-                               fill=colour, ink_top=int(cy + spec.width * 0.10),
-                               overrides=_overrides(spec))
-
+    drawer = _ELEMENT_DRAWERS.get(element.kind)
+    if drawer is None:
+        return
+    drawer(draw, spec, element,
+           _Placement(cx=element.at[0] * spec.width, cy=element.at[1] * spec.height,
+                      width=element.size * spec.width, height=element.size * spec.width,
+                      colour=tuple(element.colour or scene.accent) + (255,), reached=reached))
 
 def _scene_layer(spec: VideoSpec, scene: Scene, box, progress: float) -> Image.Image:
     """One scene's card, rule and text on a transparent layer, part-drawn for this frame."""

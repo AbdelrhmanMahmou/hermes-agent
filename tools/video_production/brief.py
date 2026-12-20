@@ -129,13 +129,8 @@ def _color(text: str) -> Optional[tuple[int, int, int]]:
     return None
 
 
-def read(sentence: str, store: Optional[assets.AssetStore] = None) -> Brief:
-    """Read a plain-language request. Every named asset is looked up; a miss is recorded."""
-    store = store or assets.AssetStore()
-    text = " ".join(str(sentence or "").split())
-    brief = Brief(sentence=text)
-    tokens = text.split()
-
+def _scan_assets(brief: Brief, tokens: list[str], store: assets.AssetStore) -> None:
+    """Look up every asset the sentence names, in the order it names them."""
     for index, token in enumerate(tokens):
         word = bare(token)
         if word in _LOGO_WORDS:
@@ -162,11 +157,9 @@ def read(sentence: str, store: Optional[assets.AssetStore] = None) -> Brief:
                 brief.named_assets.append(name)
                 _resolve(brief, store, name, "video", "video")
 
-    brief.seconds = _duration(text)
-    color = _color(text)
-    if color:
-        brief.colors["accent"] = color
 
+def _read_topic(tokens: list[str]) -> str:
+    """The words after the topic word, up to the next asset, stop word or length."""
     for index, token in enumerate(tokens):
         word = token.strip("،,.؟!\"'")
         if word in _TOPIC_WORDS and index + 1 < len(tokens):
@@ -180,8 +173,24 @@ def read(sentence: str, store: Optional[assets.AssetStore] = None) -> Brief:
                 if _DURATION_RE.search(stripped) or stripped.isdigit():
                     break
                 topic_tokens.append(follow)
-            brief.topic = " ".join(topic_tokens).strip("،,. ")
-            break
+            return " ".join(topic_tokens).strip("،,. ")
+    return ""
+
+
+def read(sentence: str, store: Optional[assets.AssetStore] = None) -> Brief:
+    """Read a plain-language request. Every named asset is looked up; a miss is recorded."""
+    store = store or assets.AssetStore()
+    text = " ".join(str(sentence or "").split())
+    brief = Brief(sentence=text)
+    tokens = text.split()
+
+    _scan_assets(brief, tokens, store)
+
+    brief.seconds = _duration(text)
+    color = _color(text)
+    if color:
+        brief.colors["accent"] = color
+    brief.topic = _read_topic(tokens)
 
     if brief.seconds is None:
         brief.questions.append("محددتش الطول: عايز الفيديو كام ثانية؟")
