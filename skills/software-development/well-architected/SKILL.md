@@ -19,20 +19,28 @@ a check settle what a rule can settle.
 
 ## When to Use
 
-Use it when a change turns on an engineering decision rather than a local edit: a schema
+You do not decide whether to use it. `gateway/architecture_turn.py` runs the router on every
+message that changes a codebase, before the model is asked anything, and the note that arrives with
+the message carries the owning skill's brief and the check that will judge the change. This file is
+the rule for what to do once that note is in front of you, and for the cases the router cannot read.
+
+Reach for it by hand when a change turns on an engineering decision the router missed: a schema
 migration, a retry or timeout budget, an authorization rule, a cache, a payload budget, an API
-contract, a release gate, a data-recovery step. Do not use it for a change this repository already
+contract, a release gate, a data-recovery step. Do not route a change this repository already
 answers in `AGENTS.md`, `SECURITY.md` or the developer guide; those stay the authority.
 
 ## The Ladder
 
-1. Route the task: `python scripts/wa check plan "<the change>" --json`. It returns the owning
-   skill, the checks it ships and the exact commands to run them.
+1. The route already happened: the note names the owning skill and its check. When it did not (a
+   turn that started elsewhere), route by hand: `python scripts/wa check plan "<the change>" --json`
+   returns the owning skill, the checks it ships and the exact commands to run them.
 2. Read the brief, not the file: `python scripts/wa skills brief <skill>`. A full skill averages
    about 3,600 tokens and the largest is near 9,000; the brief keeps the sections that change a
    decision and is about a third of that. Raise `--budget` when the workflow itself matters.
 3. Run the check the skill ships before writing the code it would fail:
-   `python scripts/wa check run <skill> <check> -- <file>`.
+   `python scripts/wa check run <skill> <check> -- <file>`. On the change path it runs without being
+   asked: `scripts/check` has a `wa` lane that judges the files a commit touches, and a failing
+   check stops the commit.
 4. For a change with more than one step, bind it to a plan:
    `python scripts/wa plan init <slug> --objective "<what done means>"`, then `plan verify` and
    `plan check`. The plan lives in a file, so a compaction does not cost the reasoning again.
@@ -58,4 +66,7 @@ answers in `AGENTS.md`, `SECURITY.md` or the developer guide; those stay the aut
 ## What It Costs
 
 `evals/wa_cost_probe.py` counts model calls and tokens for a reminder, a briefing, a permission
-question and a code change, before and after. Run it after changing anything here.
+question and a code change, before and after. `evals/wa_project_bench.py` builds one small service
+twice - with the framework as the path, and the way the bot works today - and reports calls, tokens,
+the defects the checks caught, and whether the project's own tests pass in both. Run both after
+changing anything here.

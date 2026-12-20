@@ -77,3 +77,27 @@ python evals/wa_cost_probe.py --only permission
 The probe needs Python 3.11+ and, for the reminder and briefing tasks, the repository's own
 dependencies (`ruamel.yaml`, `pyyaml`); the permission and code-change tasks need only the standard
 library plus `rg` and Node for `wa`.
+
+## The whole build
+
+The four tasks above measure a task. `evals/wa_project_bench.py` measures a project: one small
+service (schema, data layer, API, UI, tests) built twice, once with the framework as the path and
+once the way the bot works today. Run on this branch, 2026-12-20:
+
+| | model calls | tokens | own tests | defects the checks found |
+|---|---|---|---|---|
+| without the framework | 20 | 34,363 | pass | 3 (2 migration findings, 1 SQL injection) + the API's authorization surface never declared, so nothing could judge it |
+| with the framework | 5 | 12,105 | pass | 0 |
+
+- **4.0x fewer model calls, 2.8x fewer tokens** across the build.
+- Both builds pass their own tests. The defects the checks found are the ones the tests never
+  looked for, which is the framework's own claim stated as a number.
+- Per unit, the unguarded build spends 4 calls (search, read the two best hits whole, write, review)
+  and the guarded build 1 (write, with the brief already in front of it). The framework's router,
+  brief and checks cost no model call at all.
+
+The number is a property of the path, not of a model's competence: the code each arm writes is
+authored once per unit, as the code that follows the rule it was given or the code a model writes
+with no rule at all. What the harness measures is what each path asks the model to read and decide,
+and what the checks find in the result. `python evals/wa_project_bench.py --json` prints the same
+numbers with the per-unit ledger.
