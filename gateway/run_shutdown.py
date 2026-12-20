@@ -1614,6 +1614,20 @@ class GatewayShutdownMixin(GatewaySessionEndMixin, GatewayHomeShutdownNoticeMixi
                     "Group Chat worker could not stop cleanly; the next gateway start will recover durable work",
                     exc_info=True,
                 )
+        # Before the adapters close: a debounced text batch is memory-only until its quiet period
+        # ends, and SIGTERM is an immediate stop, so a message that arrived inside that window
+        # would vanish with no admission row and no notice. Spool it for the next start to admit.
+        from gateway.shutdown_flush import spool_pending_text_batches
+        try:
+            spooled = spool_pending_text_batches(self)
+        except Exception:
+            # Loud, never silent: the message could not be made durable, and the stop still has to
+            # finish. Anything else here would either swallow the loss or wedge the shutdown.
+            logger.error("A buffered text batch could not be spooled for the next start; "
+                         "that input is lost", exc_info=True)
+        else:
+            if spooled:
+                logger.info("Spooled %d buffered text batch event(s) for the next start", spooled)
         stop_watchdog = getattr(self, "_stop_systemd_watchdog", None)
         if callable(stop_watchdog):
             await stop_watchdog()

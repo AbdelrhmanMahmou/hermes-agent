@@ -120,6 +120,40 @@ def flush_pending_to_file(pending: dict[str, Any], *, reason: str = "shutdown") 
     return flushed
 
 
+def spool_pending_text_batches(runner: Any) -> int:
+    """Spool every adapter's debounced text batch for the next start; return events spooled.
+
+    A text event is buffered per chat and dispatched after a quiet period, so a message that
+    arrived inside that window exists only in ``_pending_text_batches``: no admission row, no
+    transcript row, nothing for boot recovery to find. Every container swap is a SIGTERM and the
+    stop path is immediate by design, so that window was a silent loss. The events are written in
+    the overflow payload shape ``recover_pending_to_db`` already replays, so the next start admits
+    them like any other queued message.
+
+    Never swallowed: a spool that cannot be written must surface, because the alternative is a
+    message that is neither admitted nor visibly unknown.
+    """
+    from gateway.run_watchers_idle import _adapters
+    batches: dict[str, list[Any]] = {}
+    for adapter in _adapters(runner):
+        for event in list((getattr(adapter, "_pending_text_batches", None) or {}).values()):
+            source = getattr(event, "source", None)
+            if source is None:
+                continue
+            key_for = getattr(runner, "_session_key_for_source", None)
+            key = key_for(source) if callable(key_for) else f"{getattr(source, 'platform', '')}:{getattr(source, 'chat_id', '')}"
+            if key:
+                batches.setdefault(key, []).append(event)
+    if not batches:
+        return 0
+    expected = sum(len(events) for events in batches.values())
+    flushed = flush_overflow_to_file(batches, reason="shutdown_text_batch")
+    if flushed != expected:
+        raise RuntimeError(
+            f"spooled {flushed} of {expected} buffered text-batch event(s); the rest would be lost")
+    return flushed
+
+
 def flush_overflow_to_file(overflow_by_session: dict[str, Any], *, reason: str = "shutdown") -> int:
     """Serialise the FIFO overflow tails (``queued_events``) to disk; return events flushed.
 
