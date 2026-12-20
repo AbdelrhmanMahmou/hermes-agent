@@ -23,6 +23,7 @@ from hermes_dir_acl import make_user_dir, unusable_dir_remedy
 from gateway.platforms.base_log_safety import _log_safe_path, describe_proxy_error, env_proxy_for_redaction, safe_proxy_url_for_log, safe_url_for_log
 from gateway.platforms.base_image_sniff import _looks_like_image
 from gateway.platforms.base_media_flags import pad_inline_flags
+from gateway.platforms.reply_context import assemble as assemble_reply_context, memory_root
 from gateway.platforms.voice_intent import copyable_part, decide_reply_register
 from gateway.platforms.base_kanban_media import _kanban_attachment_roots, _kanban_board_db_paths
 from gateway.run_plugin_rewire import snapshot_platform_factories, wire_platform_handlers
@@ -3982,6 +3983,11 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         from gateway.platforms.base_auto_tts import synthesize_auto_tts
         return await synthesize_auto_tts(self, text_content, source, build_auto_tts_output_path)
 
+    def _project_record_root(self) -> Optional[Path]:
+        """The checkout whose comments/ folder documents this project, when there is one."""
+        candidate = Path(__file__).resolve().parents[2]
+        return candidate if (candidate / "comments").is_dir() else None
+
     def _reply_turns(self, chat_id: str) -> list[dict]:
         """The last few turns of this chat as the register decision sees them (form + words)."""
         turns = getattr(self, "_reply_turns_by_chat", None)
@@ -4003,8 +4009,12 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         chat_id = event.source.chat_id
         form = "voice" if getattr(event, "message_type", None) == MessageType.VOICE else "text"
         text = getattr(event, "text", "") or ""
+        context = assemble_reply_context(
+            query=text, turns=self._reply_turns(chat_id), busy=busy,
+            memory=memory_root(), project=self._project_record_root())
         register, why = await decide_reply_register(
-            turns=self._reply_turns(chat_id), current_text=text, message_type=form, busy=busy)
+            turns=self._reply_turns(chat_id), current_text=text, message_type=form, busy=busy,
+            context=context)
         self._record_reply_turn(chat_id, role="user", form=form, text=text)
         logger.debug("[%s] reply register=%s (%s)", self.name, register, why)
         return register

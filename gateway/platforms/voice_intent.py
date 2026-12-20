@@ -40,6 +40,13 @@ def mirror_last_turn(turns: list[dict], message_type: str = "") -> Register:
     return "text"
 
 
+def _with_context(context: str | None, transcript: str) -> str:
+    """Durable context first (what things mean), then the live turns (how he is talking)."""
+    if not context:
+        return transcript
+    return f"{context}\n\n{transcript}"
+
+
 def _transcript(turns: list[dict], current_text: str, message_type: str, busy: str | None) -> str:
     lines = []
     for turn in (turns or [])[-6:]:
@@ -54,7 +61,8 @@ def _transcript(turns: list[dict], current_text: str, message_type: str, busy: s
 
 
 async def decide_reply_register(*, turns: list[dict], current_text: str, message_type: str = "text",
-                                busy: str | None = None) -> tuple[Register, str]:
+                                busy: str | None = None,
+                                context: str | None = None) -> tuple[Register, str]:
     """One decision per reply, made by the model over the whole turn. ``(register, why)``.
 
     A failed or unparseable answer falls back to mirroring how he wrote last, so a reply is never
@@ -66,7 +74,8 @@ async def decide_reply_register(*, turns: list[dict], current_text: str, message
         response = await async_call_llm(
             task="reply_register",
             messages=[{"role": "system", "content": _SYSTEM},
-                      {"role": "user", "content": _transcript(turns, current_text, message_type, busy)}],
+                      {"role": "user", "content": _with_context(
+                          context, _transcript(turns, current_text, message_type, busy))}],
             temperature=0.0, max_tokens=40)
         content = getattr(response, "content", None) or getattr(response, "text", "") or ""
         if not isinstance(content, str) and isinstance(response, dict):
