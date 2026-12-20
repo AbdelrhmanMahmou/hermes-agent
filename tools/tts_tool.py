@@ -141,11 +141,45 @@ def _default_output_dir() -> str:
     return str(get_hermes_dir("cache/audio", "audio_cache"))
 
 
+def _voice_override_path() -> Optional[Path]:
+    """Where this speaker's own voice settings live, when the runtime told us who is speaking."""
+    try:
+        from gateway.user_scope import scope_from_env
+        own = scope_from_env().probe("voice")
+    except Exception:
+        return None
+    return (own / "tts.json") if own is not None else None
+
+
+def _merge_voice_override(config: dict[str, Any]) -> dict[str, Any]:
+    """Layer the speaker's own voice settings over the installation defaults.
+
+    A voice change is personal: without this, one person setting their voice changed it for
+    everyone on the install.
+    """
+    path = _voice_override_path()
+    if path is None or not path.is_file():
+        return config
+    try:
+        own = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return config
+    if not isinstance(own, dict):
+        return config
+    merged = dict(config or {})
+    for key, value in own.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = {**merged[key], **value}
+        else:
+            merged[key] = value
+    return merged
+
+
 def _load_tts_config() -> dict[str, Any]:
     """Return the ``tts`` config section ({} when unavailable)."""
     try:
         from hermes_cli.config import load_config
-        return load_config().get("tts") or {}
+        return _merge_voice_override(load_config().get("tts") or {})
     except ImportError:
         logger.debug("hermes_cli.config not available, using default TTS config")
     except Exception as e:
