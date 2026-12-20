@@ -124,8 +124,8 @@ def _draw_blocks(draw: ImageDraw.ImageDraw, spec: VideoSpec, scene: Scene, box,
         reveal = 1.0 if progress >= 1.0 else ease_out((progress - index * 0.09) / 0.34)
         if reveal <= 0.0:
             continue
-        alpha = int(round(255 * reveal))
-        lift = int(round((1.0 - reveal) * 30))
+        alpha = round(255 * reveal)
+        lift = round((1.0 - reveal) * 30)
         fill = tuple(block.color) + (alpha,)
         if y + found.height > bottom - 48:
             return  # the card is full; a render never draws past its card
@@ -146,7 +146,7 @@ def _scene_layer(spec: VideoSpec, scene: Scene, box, progress: float) -> Image.I
     layer = Image.new("RGBA", (spec.width, spec.height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(layer)
     if scene.card:
-        top_fraction, bottom_fraction, radius = _LAYOUTS[scene.variant % len(_LAYOUTS)]
+        _top, _bottom, radius = _LAYOUTS[scene.variant % len(_LAYOUTS)]
         grow = ease_out(progress / 0.30)
         # the card opens from a slightly tighter box, so it arrives instead of appearing
         shrink = int((1.0 - grow) * 26)
