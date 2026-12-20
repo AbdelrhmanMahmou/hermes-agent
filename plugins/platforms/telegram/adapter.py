@@ -4010,6 +4010,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
                 self._bot.do_api_request("sendPoll", api_kwargs=payload),
                 timeout=_TEXT_SEND_DEADLINE, label="telegram-poll", dump_on_blocked_loop=False)
         except Exception as exc:
+            logger.debug("adapter.TelegramAdapter.send_poll swallowed an exception", exc_info=True)
             return SendResult(success=False, error=str(exc))
         result = msg.get("result") if isinstance(msg, dict) and "result" in msg else msg
         poll = (result or {}).get("poll") if isinstance(result, dict) else getattr(result, "poll", None)
