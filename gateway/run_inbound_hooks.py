@@ -120,6 +120,13 @@ class GatewayInboundHooksMixin:
             consumed, reply = await self._hm_post_admission_consume(event, source, session_key)
             if consumed:
                 return True, reply
+            # A short "yes" answering a prayer follow-up is recorded here, before the turn, so it
+            # lands even when the turn fails. Silent: the turn still answers him normally.
+            try:
+                from reminders.inbound import record_prayer_answer
+                record_prayer_answer(event, source)
+            except Exception:  # health: allow BLE001 -- recording an answer must never stop the turn
+                logger.debug("reminders: prayer answer not recorded", exc_info=True)
         if not await hold_for_inflight_compression(self, session_key, run_generation):
             return True, None
         return False, None
