@@ -1,0 +1,62 @@
+# Hermes runtime — the container that serves his WhatsApp bot.
+#
+# deploy.sh starts this file with HERMES_IMAGE set to the image built from a
+# verified-* tag. Nothing here mounts source code: the image is the artifact,
+# /opt/data is the only state, and both survive a container swap.
+#
+# deploy.sh always exports HERMES_IMAGE, HERMES_DATA_DIR and HERMES_ENV_FILE, so
+# those paths are correct wherever the repo is checked out. The defaults below
+# resolve against this file's own directory (``<repo>/deploy/``) and put the data
+# dir beside the repo (``<repo>/../hermes-data``); they only matter for a manual
+# `docker compose up`.
+name: hermes-runtime
+
+services:
+  hermes:
+    image: ${HERMES_IMAGE:?HERMES_IMAGE must be set (deploy.sh sets it)}
+
+    container_name: ${HERMES_CONTAINER_NAME:-hermes}
+
+    # The s6 image treats `gateway run` as its supervised main program: the
+    # gateway is restarted inside the container if it crashes, and
+    # `docker stop` still shuts the whole tree down cleanly.
+    command: ["gateway", "run"]
+
+    restart: unless-stopped
+    # Long enough for an in-flight turn to finish before SIGKILL.
+    stop_grace_period: 90s
+
+    # Secrets stay in his data dir. Hermes also reads /opt/data/.env itself;
+    # this makes the same values visible to the container environment too.
+    env_file:
+      - ${HERMES_ENV_FILE:-../../hermes-data/.env}
+
+    environment:
+      # The stage2 hook remaps the image's `hermes` user to these, so files the
+      # container writes into /opt/data stay owned by his Mac user.
+      HERMES_UID: ${HERMES_UID:-501}
+      HERMES_GID: ${HERMES_GID:-20}
+      TZ: ${HERMES_TZ:-Africa/Cairo}
+
+    volumes:
+      # state.db, memories, users, whatsapp session, logs, plugins, config.yaml
+      # all live here. Read-write: the bot writes them.
+      - ${HERMES_DATA_DIR:-../../hermes-data}:/opt/data
+
+    # The model provider is the llm-router on the host (127.0.0.1:8642 there).
+    # Inside the container that address is the container itself, so the router
+    # is reached as host.docker.internal:8642. See README "one-time steps".
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+    # No published ports on purpose: WhatsApp is an outbound socket, the API
+    # server stays off, and the web UI is not part of the runtime's job.
+    # If the dashboard is ever wanted, publish it on loopback only:
+    # ports:
+    #   - "127.0.0.1:9120:9120"
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

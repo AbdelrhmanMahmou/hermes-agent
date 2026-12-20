@@ -377,3 +377,6 @@ apps/desktop/.dist-build*
 
 # The framework's route/brief cache (regenerated, never shared)
 /.well-architected/cache/
+
+# deploy.sh keeps its lock, history and last-good marker here
+deploy/.state/
