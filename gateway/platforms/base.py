@@ -23,7 +23,8 @@ from hermes_dir_acl import make_user_dir, unusable_dir_remedy
 from gateway.platforms.base_log_safety import _log_safe_path, describe_proxy_error, env_proxy_for_redaction, safe_proxy_url_for_log, safe_url_for_log
 from gateway.platforms.base_image_sniff import _looks_like_image
 from gateway.platforms.base_media_flags import pad_inline_flags
-from gateway.platforms.reply_context import assemble as assemble_reply_context, memory_root
+from gateway.platforms.reply_context import assemble as assemble_reply_context
+from gateway.user_scope import ScopeRefusal, UserScope, resolve_identity
 from gateway.platforms.voice_intent import copyable_part, decide_reply_register
 from gateway.platforms.base_kanban_media import _kanban_attachment_roots, _kanban_board_db_paths
 from gateway.run_plugin_rewire import snapshot_platform_factories, wire_platform_handlers
@@ -4009,9 +4010,20 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         chat_id = event.source.chat_id
         form = "voice" if getattr(event, "message_type", None) == MessageType.VOICE else "text"
         text = getattr(event, "text", "") or ""
+        # Every durable read is scoped to the speaker; a refusal narrows the context, never widens it.
+        scope = UserScope(resolve_identity(event.source))
+        memory_dir = project_dir = None
+        try:
+            memory_dir = scope.guard("memory")
+        except ScopeRefusal:
+            pass
+        try:
+            project_dir = scope.guard("project") if self._project_record_root() else None
+        except ScopeRefusal:
+            pass
         context = assemble_reply_context(
             query=text, turns=self._reply_turns(chat_id), busy=busy,
-            memory=memory_root(), project=self._project_record_root())
+            memory=memory_dir, project=project_dir or None)
         register, why = await decide_reply_register(
             turns=self._reply_turns(chat_id), current_text=text, message_type=form, busy=busy,
             context=context)
