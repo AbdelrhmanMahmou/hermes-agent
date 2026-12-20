@@ -104,7 +104,7 @@ _AUDIO_WORDS = ("صوت", "أوديو", "اوديو", "audio", "mp3", "أغني�
 def ytdlp_version() -> str:
     """The installed version, or '' when it is missing. A stale one explains most failures."""
     try:
-        out = subprocess.run(["yt-dlp", "--version"], capture_output=True, text=True,
+        out = subprocess.run(["yt-dlp", "--version"], stdin=subprocess.DEVNULL, capture_output=True, text=True,
                              timeout=20, check=False)
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -217,7 +217,7 @@ def probe(url: str, *, cookies_file: str = "", max_seconds: int = 120) -> dict[s
     if cookies_file:
         command += ["--cookies", cookies_file]
     command.append(url)
-    done = subprocess.run(command, capture_output=True, text=True,
+    done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                           timeout=max(30, max_seconds), check=False)
     if done.returncode != 0:
         raise RuntimeError(_refusal_reason(done.stderr or done.stdout))
@@ -297,7 +297,7 @@ def _download(link: str, *, selector: Optional[str], audio_only: bool, target: P
         command += ["--cookies", cookies_file]
     command.append(link)
     started = time.monotonic()
-    done = subprocess.run(command, capture_output=True, text=True,
+    done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                           timeout=max(30, max_seconds), check=False)
     elapsed = round(time.monotonic() - started, 1)
     if done.returncode != 0:
@@ -323,7 +323,7 @@ def _download(link: str, *, selector: Optional[str], audio_only: bool, target: P
     if shutil.which("ffprobe"):
         probe_out = subprocess.run(
             ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-             "-of", "csv=p=0", str(path)], capture_output=True, text=True, timeout=30, check=False)
+             "-of", "csv=p=0", str(path)], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False)
         try:
             info["duration_seconds"] = round(float((probe_out.stdout or "").strip()), 3)
         except ValueError:

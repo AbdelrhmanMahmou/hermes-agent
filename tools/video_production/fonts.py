@@ -43,7 +43,7 @@ def _fontconfig(name: str) -> Optional[str]:
     try:
         out = subprocess.run(
             ["fc-match", "-f", "%{file}\t%{family}", name],
-            capture_output=True, text=True, timeout=5, check=False,
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5, check=False,
         ).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return None

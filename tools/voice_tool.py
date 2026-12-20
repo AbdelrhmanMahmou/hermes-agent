@@ -112,7 +112,7 @@ def audio_is_audible(path: Path) -> bool:
 
     done = subprocess.run(
         ["ffmpeg", "-hide_banner", "-i", str(path), "-af", "volumedetect", "-f", "null", "-"],
-        capture_output=True, text=True, timeout=120, check=False)
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120, check=False)
     for line in (done.stderr or "").splitlines():
         if "mean_volume:" in line:
             try:
@@ -142,7 +142,7 @@ def _edge_command() -> list[str]:
 def edge_voices(prefix: str = "") -> list[str]:
     """The voices the installed Edge engine actually offers, asked of the engine itself."""
     try:
-        done = subprocess.run([*_edge_command(), "--list-voices"], capture_output=True,
+        done = subprocess.run([*_edge_command(), "--list-voices"], stdin=subprocess.DEVNULL, capture_output=True,
                               text=True, timeout=60, check=False)
     except (OSError, subprocess.SubprocessError):
         return []

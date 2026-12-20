@@ -43,7 +43,7 @@ def render(spec: dict[str, Any], out_name: str = "spec-video.mp4",
     spec_path = project_root() / "src" / "spec.json"
     spec_path.write_text(json.dumps(spec, ensure_ascii=False, indent=2), encoding="utf-8")
     result = subprocess.run(
-        ["node", "render.mjs", out_name], cwd=str(project_root()), capture_output=True, text=True,
+        ["node", "render.mjs", out_name], stdin=subprocess.DEVNULL, cwd=str(project_root()), capture_output=True, text=True,
         timeout=timeout, check=False)
     output = project_root() / "output" / out_name
     if result.returncode != 0 or not output.is_file():
@@ -62,7 +62,7 @@ def audio_level(path: Path) -> dict[str, float]:
         raise RuntimeError("ffmpeg is not on PATH: cannot measure the audio level")
     done = subprocess.run(
         ["ffmpeg", "-hide_banner", "-i", str(path), "-af", "volumedetect", "-f", "null", "-"],
-        capture_output=True, text=True, timeout=300, check=False)
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300, check=False)
     levels: dict[str, float] = {}
     for line in (done.stderr or "").splitlines():
         for key in ("mean_volume", "max_volume"):
@@ -90,7 +90,7 @@ def mux_audio(video: Path, audio: Path, out_path: Path) -> Path:
         ["ffmpeg", "-y", "-v", "error", "-i", str(video), "-i", str(audio),
          "-map", "0:v:0", "-map", "1:a:0",
          "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(out_path)],
-        capture_output=True, text=True, timeout=1800, check=False)
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=1800, check=False)
     if done.returncode != 0 or not out_path.is_file():
         tail = (done.stderr or "").strip().splitlines()[-4:]
         raise RuntimeError("muxing the narration failed: " + " | ".join(tail))
@@ -125,7 +125,7 @@ def mix_audio(video: Path, voice: Path, out_path: Path, *, bed: Optional[Path] =
         graph = f"[1:a]loudnorm=I={target_lufs}:TP=-1.5:LRA=11[aout]"
     command += ["-map", "0:v:0", "-filter_complex", graph, "-map", "[aout]",
                 "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(out_path)]
-    done = subprocess.run(command, capture_output=True, text=True, timeout=1800, check=False)
+    done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=1800, check=False)
     if done.returncode != 0 or not out_path.is_file():
         tail = (done.stderr or "").strip().splitlines()[-5:]
         raise RuntimeError("mixing the audio failed: " + " | ".join(tail))

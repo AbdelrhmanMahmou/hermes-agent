@@ -27,7 +27,7 @@ class FFmpegError(RuntimeError):
 
 
 def _run(args: Sequence[str], *, timeout: float = 1800) -> subprocess.CompletedProcess:
-    result = subprocess.run(list(args), capture_output=True, text=True, timeout=timeout, check=False)
+    result = subprocess.run(list(args), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout, check=False)
     if result.returncode != 0:
         tail = "\n".join((result.stderr or "").strip().splitlines()[-6:])
         raise FFmpegError(f"{args[0]} exited {result.returncode}: {tail}")
