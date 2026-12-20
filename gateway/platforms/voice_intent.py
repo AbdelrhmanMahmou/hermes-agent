@@ -6,8 +6,11 @@ that cannot be spoken (a link, a path, a code, a table, a list of numbers) keeps
 signals do not settle it, the reply mirrors how he wrote last. Never both with the same words.
 """
 
+import logging
 import re
 from typing import Literal
+
+logger = logging.getLogger(__name__)
 
 Register = Literal["voice", "text"]
 
@@ -88,6 +91,7 @@ async def decide_reply_register(*, turns: list[dict], current_text: str, message
             if register in {"voice", "text"}:
                 return register, str(data.get("why") or "model decision")
     except Exception as err:  # the decision never blocks a reply
+        logger.debug("voice_intent.decide_reply_register swallowed an exception", exc_info=True)
         return fallback, f"fallback after {type(err).__name__}"
     return fallback, "fallback: no model answer"
 
