@@ -7,7 +7,10 @@ the owner's memory root and the store that belongs to the owner's own space.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
 class GatewayShareMixin:
@@ -23,14 +26,16 @@ class GatewayShareMixin:
         from gateway.run import _load_gateway_config
         try:
             return _load_gateway_config()
-        except Exception:
+        except Exception:  # a share outside the gateway: no config, and nothing to judge by it
+            logger.debug("share: no gateway config", exc_info=True)
             return {}
 
     def _share_platform_key(self, source: Any) -> str:
         from gateway.run import _platform_config_key
         try:
             return _platform_config_key(source.platform)
-        except Exception:
+        except Exception:  # an unknown platform: its own name is the best key there is
+            logger.debug("share: no platform config key", exc_info=True)
             return str(getattr(source, "platform", "") or "")
 
     async def _handle_share_command(self, event) -> str:

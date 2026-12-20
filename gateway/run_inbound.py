@@ -24,9 +24,11 @@ from gateway.config import Platform
 from gateway.inbound_reply_context import reply_pointer
 from gateway.platforms.base_delivery_ledger import reply_is_private
 from gateway.platforms.event import MessageEvent, MessageType, clean_attachment_filename
+from gateway.run_inbound_estop import estop_turn_allowed
 from gateway.run_inbound_media import record_vision_note, rehome_inbound_media
 from gateway.run_inbound_reaped import evict_if_reaped, evict_reaped_agent_off_loop, reaped_session_id
 from gateway.run_inbound_hooks import GatewayInboundHooksMixin
+from gateway.run_inbound_owner_words import remember_owner_words
 from gateway.run_inbound_moa import GatewayInboundMoaMixin
 from gateway.run_inbound_native_media import GatewayInboundNativeMediaMixin, consume_native_media
 from gateway.run_inbound_transcription import GatewayInboundTranscriptionMixin
@@ -270,52 +272,14 @@ class GatewayInboundMixin(
             self._remember_owner_words(event, source, is_internal=is_internal)
             return event, source, False
 
-    def _remember_owner_words(self, event: MessageEvent, source: SessionSource, *, is_internal: bool = False) -> None:
-        """Keep the owner's own words for the nightly memory pass.
-
-        Gated in gateway/memory_inbox.py on the pairing store and on a direct chat: a group
-        member's message reaching the bot is not the owner's memory, and that mistake would be
-        silent. An internal event (a background-process notice, a heartbeat) is the system
-        talking, not him, so it is skipped here rather than at the call site - the rule belongs
-        with the rule above it. Never fails the turn it happens in.
-        """
-        if is_internal:
-            return
-        from gateway.memory_inbox import remember_authorized_turn
-
-        try:
-            store = self._pairing_store_for(source)
-        except Exception:
-            store = None
-        remember_authorized_turn(store, source, getattr(event, "text", ""))
+    def _remember_owner_words(self, event: MessageEvent, source: SessionSource, *,
+                              is_internal: bool = False) -> None:
+        """Keep the owner's own words for the nightly memory pass; never fails the turn."""
+        remember_owner_words(self, event, source, is_internal=is_internal)
 
     def _hm_estop_turn_allowed(self, event: MessageEvent, source: SessionSource) -> bool:
-        """Whether a turn may bypass the global emergency stop: pause blocks NEW agent turns, never
-        running work or control traffic — recognized slash commands (incl. /pause off, the in-band
-        resume) and replies owned by in-flight work (pending update prompt, running session,
-        pending slash-confirm, dangerous-command approval) all pass through."""
-        with suppress(Exception):
-            _estop_cmd = event.get_command()
-            if _estop_cmd:
-                from hermes_cli.commands import resolve_command as _resolve_estop_cmd
-                if _resolve_estop_cmd(_estop_cmd) is not None:
-                    return True
-        with suppress(Exception):
-            _estop_key = self._session_key_for_source(source)
-            _estop_state = self._peek_session_state(_estop_key)
-            if _estop_state is not None and _estop_state.persistent.update_prompt_pending \
-                    and not self._hm_update_reply_refused(event):
-                return True
-            # A running session covers steering plus pending clarify / tool approvals it holds.
-            if self._is_session_running(_estop_key):
-                return True
-            from approval import slash_confirm as _estop_confirm_mod
-            if _estop_confirm_mod.get_pending(_estop_key):
-                return True
-            from approval.gate import has_blocking_approval as _estop_has_approval
-            if _estop_has_approval(_estop_key):
-                return True
-        return False
+        """Whether a turn may bypass the global emergency stop."""
+        return estop_turn_allowed(self, event, source)
 
     def _hm_estop_gate(
         self, event: MessageEvent, source: SessionSource, is_internal: bool
