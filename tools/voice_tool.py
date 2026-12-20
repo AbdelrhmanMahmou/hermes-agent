@@ -34,6 +34,14 @@ VOICE_SCHEMA: dict[str, Any] = {
         "properties": {
             "action": {"type": "string", "enum": ["list", "audition", "set", "use", "current"]},
             "voice": {"type": "string", "description": "A voice name exactly as `list` returned it."},
+            "scope": {
+                "type": "string",
+                "enum": ["default", "narration", "chat"],
+                "description": (
+                    "Which use this default is for. 'narration' is what videos are read in, "
+                    "'chat' is what replies sound like, 'default' covers everything else."
+                ),
+            },
             "text": {"type": "string", "description": "For audition/use: the line to speak."},
             "speed": {"type": "number", "description": "0.5 to 2.0. 1.0 is normal."},
         },
@@ -89,7 +97,28 @@ def command_voices() -> dict[str, str]:
             if isinstance(cfg, dict) and cfg.get("type") == "command"}
 
 
-def voice_tool(action: str, voice: str = "", text: str = "", speed: Optional[float] = None) -> str:
+def scenario_voices(config: Optional[dict[str, Any]] = None) -> dict[str, str]:
+    """The per-scenario defaults that are set: scenario -> voice."""
+    if config is None:
+        from tools.tts_tool import _load_tts_config
+
+        config = _load_tts_config() or {}
+    scenarios = (config or {}).get("scenarios") or {}
+    return {name: str((value or {}).get("voice") or "") for name, value in scenarios.items()
+            if isinstance(value, dict) and (value or {}).get("voice")}
+
+
+def voice_for(scenario: str) -> Optional[str]:
+    """The voice to use for *scenario*, or None when it has no default of its own.
+
+    A scenario without its own voice is not a gap to fill with a guess: the caller falls back
+    to the engine's default, which is what he set globally.
+    """
+    return scenario_voices().get(scenario) or None
+
+
+def voice_tool(action: str, voice: str = "", text: str = "", speed: Optional[float] = None,
+               scope: str = "default") -> str:
     """List, audition, set or use a voice. Returns JSON; never a voice that is not installed."""
     from tools.tts_tool import _load_tts_config, text_to_speech_tool
 
@@ -101,6 +130,7 @@ def voice_tool(action: str, voice: str = "", text: str = "", speed: Optional[flo
             "engine": (config.get("provider") or "edge"),
             "edge_voice": (config.get("edge") or {}).get("voice"),
             "command_voices": sorted(command_voices()),
+            "scenarios": scenario_voices(config),
         }, ensure_ascii=False)
 
     if action == "list":
@@ -112,6 +142,7 @@ def voice_tool(action: str, voice: str = "", text: str = "", speed: Optional[flo
             "arabic_voices": arabic or [name for name in _EDGE_ARABIC if name in installed],
             "total_installed": len(installed),
             "command_voices": sorted(command_voices()),
+            "scenarios": scenario_voices(config),
             "note": "اللي مش في القائمة مش متنصّب — مش هقترح صوت مش موجود.",
         }, ensure_ascii=False)
 
@@ -161,15 +192,21 @@ def voice_tool(action: str, voice: str = "", text: str = "", speed: Optional[flo
             return tool_error(f"الصوت «{voice}» مش متنصّب، فمش هخزنه كافتراضي.")
         from hermes_cli.config import load_config, save_config
 
+        chosen = (scope or "default").strip().lower()
         try:
             config = load_config()
             tts = config.setdefault("tts", {})
-            tts.setdefault("edge", {})["voice"] = voice
+            if chosen == "default":
+                tts.setdefault("edge", {})["voice"] = voice
+            else:
+                tts.setdefault("scenarios", {}).setdefault(chosen, {})["voice"] = voice
             # merge_existing: a partial config here must not drop every other section
             save_config(config, merge_existing=True)
         except Exception as exc:  # a config write that failed is not a default that changed
             return tool_error(f"مقدرتش أحفظ الصوت الافتراضي: {exc}")
-        return json.dumps({"success": True, "default_voice": voice}, ensure_ascii=False)
+        return json.dumps({"success": True, "scope": chosen, "voice": voice,
+                           "scenarios": {**scenario_voices(), **({chosen: voice} if chosen != "default" else {})}},
+                          ensure_ascii=False)
 
     return tool_error(f"action مش معروف: {action}")
 
@@ -180,7 +217,8 @@ registry.register(
     schema=VOICE_SCHEMA,
     handler=lambda args, **kw: voice_tool(
         action=args.get("action", "list"), voice=args.get("voice", ""),
-        text=args.get("text", ""), speed=args.get("speed")),
+        text=args.get("text", ""), speed=args.get("speed"),
+        scope=args.get("scope", "default")),
     emoji="🗣️",
     max_result_size_chars=3000,
 )

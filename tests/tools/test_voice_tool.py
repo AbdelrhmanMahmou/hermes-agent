@@ -69,3 +69,24 @@ def test_an_engine_that_refuses_to_speak_is_reported_not_raised(monkeypatch):
     monkeypatch.setattr("tools.tts_tool.text_to_speech_tool", boom)
     result = tool.voice_tool("audition", voice="ar-EG-ShakirNeural", text="أهلاً")
     assert "مردّش صوت" in result and "NoAudioReceived" in result
+
+
+def test_a_scenario_voice_is_read_back_from_the_config(monkeypatch):
+    monkeypatch.setattr("tools.tts_tool._load_tts_config",
+                        lambda: {"scenarios": {"narration": {"voice": "ar-EG-ShakirNeural"}}})
+    assert tool.voice_for("narration") == "ar-EG-ShakirNeural"
+    assert tool.voice_for("chat") is None      # no guess: the engine default covers it
+
+
+def test_set_writes_a_scenario_not_the_global_default(monkeypatch):
+    saved = {}
+    monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
+    monkeypatch.setattr(tool, "command_voices", lambda: {})
+    monkeypatch.setattr("tools.tts_tool._load_tts_config", lambda: {})
+    monkeypatch.setattr("hermes_cli.config.load_config", lambda: {"tts": {}})
+    monkeypatch.setattr("hermes_cli.config.save_config",
+                        lambda config, **kw: saved.update(config) or None)
+    result = json.loads(tool.voice_tool("set", voice="ar-EG-SalmaNeural", scope="narration"))
+    assert result["scope"] == "narration"
+    assert saved["tts"]["scenarios"]["narration"]["voice"] == "ar-EG-SalmaNeural"
+    assert "voice" not in saved["tts"].get("edge", {})
