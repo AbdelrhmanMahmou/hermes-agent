@@ -127,3 +127,90 @@ def test_the_name_is_dropped_once_the_traceback_carries_it(tmp_path):
     body = path.read_text(encoding="utf-8")
     assert "except Exception:  # a store" in body
     assert "as exc" not in body
+
+
+# ── the handler that swallowed it with no log at all ────────────────────────
+
+
+def test_a_handler_that_swallows_its_exception_gets_the_traceback(tmp_path):
+    path = _write(
+        tmp_path,
+        "import logging\n\nlogger = logging.getLogger(__name__)\n\n\n"
+        "def f(store):\n"
+        "    try:\n"
+        "        return store()\n"
+        "    except Exception:\n"
+        "        return {}\n",
+    )
+    applied = repairs.TracebackInserted().apply(_finding("mod.py", 9), tmp_path)
+
+    assert applied.changed
+    body = path.read_text(encoding="utf-8")
+    assert '        logger.debug("mod.f swallowed an exception", exc_info=True)' in body
+    # before the fallback, so a fallback that raises cannot eat the traceback
+    assert body.index("exc_info=True") < body.index("return {}")
+
+
+def test_a_module_with_no_logger_is_given_one(tmp_path):
+    path = _write(
+        tmp_path,
+        "import json\nimport re\n\n\ndef f():\n"
+        "    try:\n"
+        "        pass\n"
+        "    except Exception:\n"
+        "        return {}\n",
+    )
+    applied = repairs.TracebackInserted().apply(_finding("mod.py", 8), tmp_path)
+
+    assert applied.changed
+    body = path.read_text(encoding="utf-8")
+    assert "import json\nimport logging\nimport re\n" in body
+    assert "logger = logging.getLogger(__name__)" in body
+    assert "logger.debug(" in body
+    assert "added" in applied.detail
+
+
+def test_a_handler_whose_body_is_on_the_except_line_is_refused(tmp_path):
+    path = _write(
+        tmp_path,
+        "def f():\n    try:\n        pass\n    except Exception: return {}\n",
+    )
+    applied = repairs.TracebackInserted().apply(_finding("mod.py", 4), tmp_path)
+
+    assert not applied.changed
+    assert "on the `except` line" in applied.detail
+    assert "except Exception: return {}" in path.read_text(encoding="utf-8")
+
+
+def test_a_module_with_no_plain_import_line_is_refused(tmp_path):
+    _write(
+        tmp_path,
+        "from json import dumps\n\n\ndef f():\n"
+        "    try:\n"
+        "        pass\n"
+        "    except Exception:\n"
+        "        return {}\n",
+    )
+    applied = repairs.TracebackInserted().apply(_finding("mod.py", 7), tmp_path)
+
+    assert not applied.changed
+    assert "hand edit" in applied.detail
+
+
+def test_the_chain_rewrites_a_message_only_log_instead_of_inserting_one(tmp_path):
+    path = _write(
+        tmp_path,
+        "import logging\n\nlogger = logging.getLogger(__name__)\n\n\n"
+        "def f(store):\n"
+        "    try:\n"
+        "        return store()\n"
+        "    except Exception as exc:\n"
+        '        logger.debug("store check failed: %s", exc)\n'
+        "        return False\n",
+    )
+    applied = repairs.repair_for("BLE001").apply(_finding("mod.py", 9), tmp_path)
+
+    assert applied.changed
+    body = path.read_text(encoding="utf-8")
+    assert body.count("exc_info=True") == 1
+    assert 'logger.debug("store check failed", exc_info=True)' in body

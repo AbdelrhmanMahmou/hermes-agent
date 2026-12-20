@@ -182,7 +182,185 @@ def _char_index(line: str, byte_column: int) -> int:
     return len(line.encode("utf-8")[:byte_column].decode("utf-8", "ignore"))
 
 
-REPAIRS: dict[str, Repair] = {repair.rule: repair for repair in (TracebackLogging(),)}
+# The level a handler that was swallowing its exception logs at. Debug, because the boundary
+# exists so the turn does not fail: the traceback is there when it is wanted, and a path that
+# runs on every turn does not start shouting at the default level. Raising it is one word.
+_INSERTED_LEVEL = "debug"
+
+_LOGGER_STATEMENT = "logger = logging.getLogger(__name__)"
+
+
+class TracebackInserted:
+    """BLE001: a handler that swallows its exception with no log at all gets one.
+
+    The rule's remedy is the traceback, so the rewrite inserts a debug log carrying
+    ``exc_info=True`` as the handler's first statement - before the fallback runs, so the
+    traceback survives even if the fallback raises. A module with no logger is given one: a
+    handler cannot log through a name that does not exist, and where that would mean reordering
+    imports the rewrite refuses rather than guessing at the file's layout.
+    """
+
+    rule = "BLE001"
+
+    def apply(
+        self, finding: Finding, root: Path, feedback: str | None = None
+    ) -> Applied:
+        path = root / finding.path
+        try:
+            source = path.read_text(encoding="utf-8")
+            tree = ast.parse(source)
+        except (OSError, SyntaxError) as exc:
+            return Applied(
+                False, detail=f"the file could not be read and parsed: {exc}"
+            )
+        handler = _handler_at(tree, finding.line)
+        if handler is None:
+            return Applied(
+                False,
+                detail=f"no `except` handler starts at {finding.path}:{finding.line}",
+            )
+        if _log_call(handler, handler.name or "") is not None:
+            return Applied(
+                False, detail="the handler already logs the exception it caught"
+            )
+        if not handler.body:
+            return Applied(False, detail="the handler has no body to log from")
+        first = handler.body[0]
+        if first.lineno == handler.lineno:
+            return Applied(
+                False,
+                detail="the handler's body sits on the `except` line, which this rewrite"
+                " does not reflow",
+            )
+        existing = _logger_name(tree)
+        name = existing or "logger"
+        updated = _with_log(source, first, name, _swallowed_message(finding.path, tree, handler))
+        if existing is None:
+            updated = _with_logger(updated)
+            if updated is None:
+                return Applied(
+                    False,
+                    detail="the module has no logger and no plain `import` line to put"
+                    " `import logging` in order, so adding one is a hand edit",
+                )
+        if updated == source:
+            return Applied(False, detail="the handler already logs the traceback")
+        path.write_text(updated, encoding="utf-8")
+        return Applied(
+            True,
+            (finding.path,),
+            "log the traceback where the handler swallows it",
+            "" if existing else "the module had no logger, so one was added",
+        )
+
+
+class _FirstApplied:
+    """The rewrites for one rule, tried in order: the first that changes the file wins."""
+
+    def __init__(self, *rewrites: Repair) -> None:
+        self.rule = rewrites[0].rule
+        self._rewrites = rewrites
+
+    def apply(
+        self, finding: Finding, root: Path, feedback: str | None = None
+    ) -> Applied:
+        details = []
+        for rewrite in self._rewrites:
+            applied = rewrite.apply(finding, root, feedback)
+            if applied.changed:
+                return applied
+            details.append(applied.detail)
+        unique = list(dict.fromkeys(detail for detail in details if detail))
+        return Applied(False, detail="; ".join(unique))
+
+
+def _logger_name(tree: ast.AST) -> str | None:
+    """The module-level logger this file already logs through, or None."""
+    for node in tree.body:
+        if not isinstance(node, ast.Assign) or len(node.targets) != 1:
+            continue
+        target = node.targets[0]
+        value = node.value
+        if not isinstance(target, ast.Name) or target.id not in _LOGGERS:
+            continue
+        if isinstance(value, ast.Call) and value.args:
+            func = value.func
+            if (isinstance(func, ast.Attribute) and func.attr == "getLogger") or (
+                isinstance(func, ast.Name) and func.id == "getLogger"
+            ):
+                return target.id
+    return None
+
+
+def _with_log(source: str, first: ast.stmt, name: str, message: str) -> str:
+    """The source with one log statement above the handler's first statement."""
+    lines = source.splitlines(keepends=True)
+    line = lines[first.lineno - 1]
+    indent = line[: len(line) - len(line.lstrip())]
+    call = f"{indent}{name}.{_INSERTED_LEVEL}({json.dumps(message, ensure_ascii=False)}, exc_info=True)"
+    lines.insert(first.lineno - 1, call + chr(10))
+    return "".join(lines)
+
+
+def _swallowed_message(path: str, tree: ast.AST, handler: ast.ExceptHandler) -> str:
+    """What the log says: the function it happened in, so the line is greppable."""
+    dotted = _dotted(tree, handler.lineno)
+    stem = Path(path).stem
+    return f"{stem}.{dotted} swallowed an exception" if dotted else (
+        f"{stem} swallowed an exception"
+    )
+
+
+def _dotted(tree: ast.AST, line: int) -> str:
+    """The class/function path a line sits inside, outermost first."""
+    found: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            end = getattr(node, "end_lineno", None) or node.lineno
+            if node.lineno <= line <= end:
+                found.append((node.lineno, node.name))
+    return ".".join(name for _, name in sorted(found))
+
+
+def _with_logger(source: str) -> str | None:
+    """The source with `import logging` in order and a module-level logger, or None."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return None
+    plain = [
+        node
+        for node in tree.body
+        if isinstance(node, ast.Import)
+        and len(node.names) == 1
+        and node.names[0].asname is None
+    ]
+    if not plain:
+        return None
+    lines = source.splitlines(keepends=True)
+    # The logger goes below the last import and `import logging` above it, so the logger is
+    # inserted first: the second insert sits at a lower index and leaves it where it is.
+    last = max(
+        (node.end_lineno or node.lineno) for node in tree.body
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+    )
+    lines.insert(last, f"\n{_LOGGER_STATEMENT}\n")
+    if not any(node.names[0].name == "logging" for node in plain):
+        target = next(
+            (node for node in plain if node.names[0].name > "logging"), None
+        )
+        at = (
+            target.lineno - 1
+            if target is not None
+            else (plain[-1].end_lineno or plain[-1].lineno)
+        )
+        lines.insert(at, "import logging\n")
+    return "".join(lines)
+
+
+REPAIRS: dict[str, Repair] = {
+    "BLE001": _FirstApplied(TracebackLogging(), TracebackInserted()),
+}
 
 
 def repair_for(rule: str) -> Repair | None:
@@ -190,4 +368,11 @@ def repair_for(rule: str) -> Repair | None:
     return REPAIRS.get(rule)
 
 
-__all__ = ["REPAIRS", "Applied", "Repair", "TracebackLogging", "repair_for"]
+__all__ = [
+    "REPAIRS",
+    "Applied",
+    "Repair",
+    "TracebackInserted",
+    "TracebackLogging",
+    "repair_for",
+]
