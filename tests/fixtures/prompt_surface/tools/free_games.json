@@ -1,0 +1,33 @@
+{
+  "description": "Games that are free to keep right now, and the daily list.\n\n'list' returns what is free today across Epic, Steam, GOG, itch.io, Prime Gaming and the other\nstores that run giveaways. Every entry carries the store's own claim page and the last day of the\noffer, and says which kind of free it is: yours to keep, a free weekend, a trial, or not stated -\nonly the first is what he wants. A store that did not answer is named instead of being dropped, and\nan offer whose end date the source did not state says so. Deep discounts come after the giveaways.\n\n'remind' sets a daily delivery into this chat, and only with a time he gave: if he says \"every day\"\nor \"remind me about it\" without a time, call 'remind' without 'time' and ask him what time - never\npick one for him. 'stop' turns it off, 'status' shows what is set. The setting is this person's own\nand is never shown to anyone else.",
+  "name": "free_games",
+  "parameters": {
+    "properties": {
+      "action": {
+        "enum": [
+          "list",
+          "remind",
+          "stop",
+          "status"
+        ],
+        "type": "string"
+      },
+      "language": {
+        "description": "'ar' or 'en' for the digest's wording.",
+        "type": "string"
+      },
+      "time": {
+        "description": "remind: the hour he chose, e.g. '07:00' or '7 am'.",
+        "type": "string"
+      },
+      "timezone": {
+        "description": "IANA zone for the times, e.g. Africa/Cairo.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "action"
+    ],
+    "type": "object"
+  }
+}
