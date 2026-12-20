@@ -1,0 +1,31 @@
+# The repository gate: the framework's checks run beside the repository's own.
+#
+# `python scripts/wa gate check --mode branch --base origin/main` runs what this file configures.
+# `python scripts/check` stays the blocking lint lane (AGENTS.md); the smoke entries here call the
+# repository's own gates so one command covers both, and neither replaces the other.
+#
+# Like scripts/check, this runs in the repository's own environment (`scripts/run-in-hermes-env`,
+# `just setup`): the smoke command calls `python -m pytest`, and the system python has neither the
+# test dependencies nor a new enough version.
+#
+# The framework's `injection-defense injection-scan` is deliberately NOT a gate check. It is a
+# heuristic scanner and it reports findings in code this branch does not touch
+# (`tools/code_execution_tool.py`, `tools/results.py`, `tools/skills_guard.py`, ...), so as a gate
+# it would fail every run on a clean tree. It stays available per task, on the file being changed:
+#   python scripts/wa check run injection-defense injection-scan -- <file>
+version: 1
+mode: branch
+base: origin/main
+
+paths:
+  - "."
+
+smoke:
+  # The hardline skill authoring standards: cheap, mechanical, and easy to break with one edit.
+  - id: skill-authoring-standards
+    command: ["python", "-m", "pytest", "tests/skills/test_authoring_standards.py", "-q"]
+    paths:
+      - "skills/**"
+      - "optional-skills/**"
+    modes: [commit, branch, scope]
+    timeout_ms: 120000
