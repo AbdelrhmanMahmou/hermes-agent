@@ -142,3 +142,37 @@ def test_a_silent_file_from_the_primary_engine_is_not_success(monkeypatch, tmp_p
     monkeypatch.setattr(tool, "audio_is_audible", lambda path: False)
     result = tool.voice_tool("audition", voice="ar-EG-ShakirNeural", text="أهلاً")
     assert "صامت" in result or "مفيش صوت محلي" in result
+
+
+def test_search_finds_an_egyptian_voice_by_the_arabic_word(monkeypatch):
+    monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
+    monkeypatch.setattr(tool, "piper_voices", lambda: {})
+    result = json.loads(tool.voice_tool("search", query="مصري"))
+    assert result["installed_matches"] == ["ar-EG-ShakirNeural", "ar-EG-SalmaNeural"]
+
+
+def test_search_with_nothing_matching_says_so_instead_of_inventing(monkeypatch):
+    monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
+    monkeypatch.setattr(tool, "piper_voices", lambda: {})
+    assert "مش هخترع" in tool.voice_tool("search", query="klingon")
+
+
+def test_set_with_preview_speaks_first_and_saves_nothing(monkeypatch, tmp_path):
+    """A preview is a preview: it speaks, it says what would be saved, and it saves nothing."""
+    saved = {}
+    sample = tmp_path / "sample.wav"
+    sample.write_bytes(b"x")
+    monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
+    monkeypatch.setattr(tool, "piper_voices", lambda: {})
+    monkeypatch.setattr(tool, "audio_is_audible", lambda path: True)
+    monkeypatch.setattr("tools.tts_tool._load_tts_config", lambda: {})
+    monkeypatch.setattr("tools.tts_tool.text_to_speech_tool",
+                        lambda **kw: json.dumps({"success": True, "file_path": str(sample),
+                                                 "provider": "edge"}))
+    monkeypatch.setattr("hermes_cli.config.save_config", lambda config, **kw: saved.update(config))
+    result = json.loads(tool.voice_tool("set", voice="ar-EG-SalmaNeural", preview=True,
+                                        scope="narration"))
+    assert result["saved"] is False
+    assert result["pending"] == {"voice": "ar-EG-SalmaNeural", "scope": "narration"}
+    assert result["preview"]["success"] is True
+    assert saved == {}          # nothing was written

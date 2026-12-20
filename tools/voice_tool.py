@@ -33,7 +33,19 @@ VOICE_SCHEMA: dict[str, Any] = {
     "parameters": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["list", "audition", "set", "use", "current"]},
+            "action": {"type": "string",
+                       "enum": ["list", "search", "audition", "set", "use", "current"]},
+            "query": {
+                "type": "string",
+                "description": "For search: a word like egyptian, مصري, female, or a partial name.",
+            },
+            "preview": {
+                "type": "boolean",
+                "description": (
+                    "For set: speak a short sample first and do not save yet. The reply carries "
+                    "the audio and the pending change; call set again with preview false to keep it."
+                ),
+            },
             "voice": {"type": "string", "description": "A voice name exactly as `list` returned it."},
             "scope": {
                 "type": "string",
@@ -168,8 +180,36 @@ def voice_for(scenario: str) -> Optional[str]:
     return scenario_voices().get(scenario) or None
 
 
+_SEARCH_WORDS = {
+    "مصري": ("ar-EG", "ar_EG", "egypt"),
+    "egyptian": ("ar-EG", "ar_EG", "egypt"),
+    "سعودي": ("ar-SA", "ar_SA"),
+    "خليجي": ("ar-AE", "ar-SA", "ar-KW", "ar-QA", "ar-BH", "ar-OM"),
+    "لبناني": ("ar-LB", "ar-SY"),
+    "مغربي": ("ar-MA", "ar-DZ", "ar-TN"),
+    "بنت": ("Female", "أنثى"),
+    "ست": ("Female",),
+    "راجل": ("Male",),
+}
+
+
+def search_voices(query: str) -> dict[str, Any]:
+    """Find a voice by what he called it, in the installed set only."""
+    text = (query or "").strip().casefold()
+    installed = edge_voices()
+    patterns = list(_SEARCH_WORDS.get(text, ()))
+    if not patterns:
+        patterns = [text] if text else []
+    matches = [name for name in installed
+               if any(pattern.casefold() in name.casefold() for pattern in patterns)]
+    local = sorted(piper_voices())
+    local_matches = [name for name in local if not text or text in name.casefold()]
+    return {"query": query, "installed_matches": matches[:20],
+            "local_matches": local_matches, "total_installed": len(installed)}
+
+
 def voice_tool(action: str, voice: str = "", text: str = "", speed: Optional[float] = None,
-               scope: str = "default") -> str:
+               scope: str = "default", query: str = "", preview: bool = False) -> str:
     """List, audition, set or use a voice. Returns JSON; never a voice that is not installed."""
     from tools.tts_tool import _load_tts_config, text_to_speech_tool
 
@@ -198,6 +238,14 @@ def voice_tool(action: str, voice: str = "", text: str = "", speed: Optional[flo
             "note": "اللي مش في القائمة مش متنصّب — مش هقترح صوت مش موجود.",
         }, ensure_ascii=False)
 
+    if action == "search":
+        if not (query or "").strip():
+            return tool_error("محتاج كلمة أدور بيها، زي «مصري» أو «راجل» أو جزء من الاسم.")
+        found = search_voices(query)
+        if not found["installed_matches"] and not found["local_matches"]:
+            return tool_error(f"مفيش صوت متنصّب يطابق «{query}». مش هخترع واحد.")
+        return json.dumps({"success": True, **found}, ensure_ascii=False)
+
     if action in ("audition", "use"):
         if not (text or "").strip():
             return tool_error("محتاج الجملة اللي هتتقال.")
@@ -209,6 +257,14 @@ def voice_tool(action: str, voice: str = "", text: str = "", speed: Optional[flo
             near = [name for name in installed if voice.split("-")[0] in name][:5]
             return tool_error(
                 f"الصوت «{voice}» مش متنصّب. المتاح القريب: {'، '.join(near) or 'مفيش'}.")
+
+    if action == "search":
+        if not (query or "").strip():
+            return tool_error("محتاج كلمة أدور بيها، زي «مصري» أو «راجل» أو جزء من الاسم.")
+        found = search_voices(query)
+        if not found["installed_matches"] and not found["local_matches"]:
+            return tool_error(f"مفيش صوت متنصّب يطابق «{query}». مش هخترع واحد.")
+        return json.dumps({"success": True, **found}, ensure_ascii=False)
 
     if action in ("audition", "use"):
         args: dict[str, Any] = {"text": text}
@@ -264,6 +320,20 @@ def voice_tool(action: str, voice: str = "", text: str = "", speed: Optional[flo
             return tool_error(f"الصوت «{voice}» مش متنصّب، فمش هخزنه كافتراضي.")
         from hermes_cli.config import load_config, save_config
 
+        if preview:
+            sample = voice_tool("audition", voice=voice, text=text or "أهلاً، ده الصوت اللي هتسمعه.",
+                                speed=speed, scope=scope)
+            try:
+                spoken = json.loads(sample)
+            except (TypeError, ValueError):
+                return sample
+            if not spoken.get("success"):
+                return sample
+            return json.dumps({
+                "success": True, "saved": False, "pending": {"voice": voice, "scope": scope},
+                "preview": spoken,
+                "note": "دي معاينة. لو عاجبك قول set من غير preview وأنا أحفظه.",
+            }, ensure_ascii=False)
         chosen = (scope or "default").strip().lower()
         try:
             config = load_config()
@@ -290,7 +360,8 @@ registry.register(
     handler=lambda args, **kw: voice_tool(
         action=args.get("action", "list"), voice=args.get("voice", ""),
         text=args.get("text", ""), speed=args.get("speed"),
-        scope=args.get("scope", "default")),
+        scope=args.get("scope", "default"), query=args.get("query", ""),
+        preview=bool(args.get("preview", False))),
     emoji="🗣️",
     max_result_size_chars=3000,
 )
