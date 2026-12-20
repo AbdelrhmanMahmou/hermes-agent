@@ -964,6 +964,17 @@ class GatewayTurnPrepareMixin:
         if _vc_note:
             turn_sidecar_notes.append(_vc_note)
 
+        # What he meant, not the words he used: the referent this message points at, or the one
+        # piece only he can supply. A question ends the turn here (no model spent); a note rides
+        # the current user message as a sidecar, so the stored transcript keeps his own words.
+        from gateway.awareness_turn import read_turn
+        _aware = await read_turn(event, source, history)
+        if _aware is not None and _aware.ends_turn:
+            self._clear_session_env(_session_env_tokens)
+            return _aware.question, _session_env_tokens
+        if _aware is not None and _aware.note:
+            turn_sidecar_notes.append(_aware.note)
+
         # Auto-analyze user images so the model gets a description plus the local path.
         message_text = await self._prepare_profile_scoped_inbound_message_text(
             event=event, source=source, history=history, session_key=session_key,
