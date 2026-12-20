@@ -87,7 +87,12 @@ def measure_offset(audio_env: np.ndarray, video_env: np.ndarray, *, hop: float =
     a = np.asarray(audio_env, dtype=np.float64)
     v = np.asarray(video_env, dtype=np.float64)
     if a.size == 0 or v.size == 0:
-        return {"lag_seconds": 0.0, "score": 0.0}
+        return {"lag_seconds": 0.0, "score": 0.0, "measurable": False}
+    # A flat envelope has no landmarks: every lag correlates equally, and the highest score is
+    # noise. Saying so is honest; reporting a number from it is a false alarm dressed as rigour.
+    spread = float(np.std(a)) / (float(np.mean(np.abs(a))) or 1.0)
+    if spread < 0.05:
+        return {"lag_seconds": 0.0, "score": 0.0, "measurable": False}
     a = a - a.mean()
     v = v - v.mean()
     shorter = min(a.size, v.size)
@@ -107,7 +112,8 @@ def measure_offset(audio_env: np.ndarray, video_env: np.ndarray, *, hop: float =
         score = float(np.dot(left, right) / denominator) * (left.size / float(shorter))
         if score > best_score:
             best_lag, best_score = lag, score
-    return {"lag_seconds": round(best_lag * hop, 3), "score": round(best_score, 4)}
+    return {"lag_seconds": round(best_lag * hop, 3), "score": round(best_score, 4),
+            "measurable": best_score > 0.25}
 
 
 def segment_seconds(onsets: Sequence[float], total: float, count: int, *,

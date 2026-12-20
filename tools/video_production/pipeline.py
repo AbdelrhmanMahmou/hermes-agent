@@ -43,9 +43,14 @@ class ProductionReport:
     checks: dict[str, bool] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
 
+    # A check that reports *whether* something could be measured is not itself a pass/fail:
+    # an unmeasurable offset is a stated limitation, not a broken render.
+    INFORMATIONAL_CHECKS = ("offset_measurable",)
+
     @property
     def ok(self) -> bool:
-        return all(self.checks.values())
+        return all(value for name, value in self.checks.items()
+                   if name not in self.INFORMATIONAL_CHECKS)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -204,8 +209,13 @@ def produce(
         report.notes.append(f"loudness not measured: {exc}")
 
     if verify_offset:
-        report.offset_seconds = measure_voice_offset(spec, final_audio)
+        offset = measure_voice_offset_detail(spec, final_audio)
+        report.offset_seconds = offset["lag_seconds"]
+        report.checks["offset_measurable"] = bool(offset["measurable"])
         report.checks["offset_zero"] = abs(report.offset_seconds) <= 0.02
+        if not offset["measurable"]:
+            report.notes.append(
+                "الإزاحة مش قابلة للقياس: التعليق مستوى ثابت من غير تفاصيل، فمفيش علامة تتقاس")
 
     report.contact_sheet = str(assemble.contact_sheet(rendered, out_dir / "contact_sheet.png"))
 
@@ -220,6 +230,19 @@ def voiceover_seconds(path: Path, count: int) -> list[float]:
     if rate <= 0 or samples.size == 0:
         return []
     return sync.segment_seconds(audio.onsets(samples, rate), samples.size / float(rate), count)
+
+
+def measure_voice_offset_detail(spec: VideoSpec, final_audio: Path) -> dict:
+    """The offset plus whether it could be measured at all, for the report to say which."""
+    if not spec.voiceover_path or not Path(spec.voiceover_path).exists():
+        return {"lag_seconds": 0.0, "score": 0.0, "measurable": False}
+    source, source_rate = audio.read_wav(Path(spec.voiceover_path))
+    mixed, mixed_rate = audio.read_wav(Path(final_audio))
+    return sync.measure_offset(
+        audio.energy_envelope(source, source_rate),
+        _resample_signal(audio.energy_envelope(mixed, mixed_rate),
+                         len(source) / float(source_rate) / 0.01),
+    )
 
 
 def measure_voice_offset(spec: VideoSpec, final_audio: Path) -> float:

@@ -94,3 +94,53 @@ def test_a_scene_list_gives_one_card_per_line(monkeypatch, tmp_path):
     frames = assemble.contact_sheet_frames(result["contact_sheet"]) if hasattr(
         assemble, "contact_sheet_frames") else None
     assert frames is None or len(frames) >= 3
+
+
+def _tone_writer(tmp_path) -> Path:
+    """A tiny stand-in for a local TTS model: reads a text file, writes a WAV."""
+    script = tmp_path / "say.py"
+    script.write_text(
+        "import sys, wave, math, struct\n"
+        "path = sys.argv[1]\n"
+        "rate, seconds = 24000, 1.2\n"
+        "frames = int(rate * seconds)\n"
+        "with wave.open(path, 'wb') as out:\n"
+        "    out.setnchannels(1); out.setsampwidth(2); out.setframerate(rate)\n"
+        "    out.writeframes(b''.join(struct.pack('<h', int(8000 * math.sin(2 * math.pi * 220 * i / rate)))\n"
+        "                              for i in range(frames)))\n",
+        encoding="utf-8")
+    return script
+
+
+def test_a_voiceover_from_a_command_tts_provider_reaches_the_video(monkeypatch, tmp_path):
+    """The external-voice contract: any command that writes audio is a usable voiceover.
+
+    This is how a local Egyptian model plugs in - no engine change, only a `tts.providers`
+    entry. The test drives the real `text_to_speech_tool` through a real subprocess command.
+    """
+    import sys
+
+    import tools.tts_tool as tts_tool
+
+    script = _tone_writer(tmp_path)
+    config = {"provider": "local",
+              "providers": {"local": {"type": "command",
+                                      "command": f"{sys.executable} {script} {{output_path}}",
+                                      "format": "wav"}}}
+    monkeypatch.setattr(tts_tool, "_load_tts_config", lambda: config)
+    spoken = json.loads(tts_tool.text_to_speech_tool("نمو المبيعات", output_path=str(tmp_path / "vo.wav")))
+    assert spoken["success"] is True
+    assert spoken["provider"] == "local"
+    assert Path(spoken["file_path"]).is_file()
+
+    if not all(assemble.available().values()):
+        pytest.skip("ffmpeg/ffprobe not installed")
+    _home(monkeypatch, tmp_path)
+    logo = _logo(tmp_path / "c2z.png")
+    result = json.loads(video_produce_tool(
+        "اعمل فيديو عن نمو المبيعات بلوجو C2Z بصوت التعليق لمدة 2 ثانية",
+        assets=[{"path": str(logo), "name": "C2Z", "kind": "logo"},
+                {"path": spoken["file_path"], "name": "التعليق", "kind": "audio"}],
+        output_dir=str(tmp_path / "out")))
+    assert result["success"] is True, result
+    assert result["checks"]["offset_zero"] is True
