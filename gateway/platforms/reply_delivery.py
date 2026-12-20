@@ -180,9 +180,13 @@ async def wants_auto_tts(adapter, event, session_key: str, interrupt_event, text
     from gateway.platforms.base import _AUDIO_EXTS
 
     generation = getattr(interrupt_event, "_hermes_run_generation", None)
+    # The cheap gate first: asking the model for a register on a chat where auto-TTS is off buys
+    # nothing and puts a model call inside the delivery path of every reply.
+    if not adapter._should_auto_tts_for_chat(event.source.chat_id):
+        return False
     register = await adapter._reply_register(event)
     return bool(
-        adapter._should_auto_tts_for_chat(event.source.chat_id) and register == "voice"
+        register == "voice"
         and text_content and not any(os.path.splitext(p)[1].lower() in _AUDIO_EXTS
                                      for p, _ in media_files)
         and not event.voice_reply_consumed
