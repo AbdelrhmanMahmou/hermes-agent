@@ -96,6 +96,25 @@ def probe(path: Path) -> dict[str, Any]:
     }
 
 
+def audio_level(path: Path) -> dict[str, float]:
+    """Mean and max volume of the finished file, in dB, from ffmpeg's volumedetect.
+
+    A stream that exists is not audio that plays: an empty AAC track is 2 kb/s and passes every
+    duration and codec check. This is the measurement that tells the difference.
+    """
+    result = _run([FFMPEG, "-hide_banner", "-nostats", "-i", str(Path(path)),
+                   "-af", "volumedetect", "-f", "null", "-"])
+    levels: dict[str, float] = {}
+    for line in (result.stderr or "").splitlines():
+        for key in ("mean_volume", "max_volume"):
+            if key in line:
+                try:
+                    levels[key] = float(line.split(key + ":")[1].split("dB")[0].strip())
+                except (IndexError, ValueError):
+                    continue
+    return levels
+
+
 def loudness(path: Path) -> dict[str, float]:
     """Integrated loudness and true peak, from ffmpeg's own ebur128 filter."""
     result = _run([FFMPEG, "-hide_banner", "-nostats", "-i", str(Path(path)),

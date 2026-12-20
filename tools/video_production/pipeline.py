@@ -40,6 +40,7 @@ class ProductionReport:
     offset_seconds: float = 0.0
     integrated_lufs: float = 0.0
     contact_sheet: str = ""
+    audio_mean_db: float = 0.0
     checks: dict[str, bool] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
 
@@ -57,7 +58,8 @@ class ProductionReport:
             "output": self.output, "duration": round(self.duration, 3),
             "expected_duration": round(self.expected_duration, 3), "frames": self.frames,
             "offset_seconds": self.offset_seconds, "integrated_lufs": self.integrated_lufs,
-            "contact_sheet": self.contact_sheet, "checks": dict(self.checks),
+            "contact_sheet": self.contact_sheet, "audio_mean_db": self.audio_mean_db,
+            "checks": dict(self.checks),
             "notes": list(self.notes), "ok": self.ok,
         }
 
@@ -216,6 +218,18 @@ def produce(
         if not offset["measurable"]:
             report.notes.append(
                 "الإزاحة مش قابلة للقياس: التعليق مستوى ثابت من غير تفاصيل، فمفيش علامة تتقاس")
+
+    # the level of the finished file, not of the mix: a silent mux passes every other check
+    try:
+        levels = assemble.audio_level(output)
+        report.checks["audio_audible"] = levels.get("mean_volume", -91.0) > -50.0
+        report.audio_mean_db = levels.get("mean_volume", 0.0)
+        if not report.checks["audio_audible"]:
+            report.notes.append(
+                f"الصوت في الفايل صامت (mean_volume {report.audio_mean_db} dB) — الفيديو مرفوض")
+    except Exception as exc:  # a measurement that cannot run is a failed check, not a pass
+        report.checks["audio_audible"] = False
+        report.notes.append(f"مقدرتش أقيس مستوى الصوت: {exc}")
 
     report.contact_sheet = str(assemble.contact_sheet(rendered, out_dir / "contact_sheet.png"))
 

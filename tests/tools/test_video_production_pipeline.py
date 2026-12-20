@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -138,3 +139,37 @@ def test_preflight_names_every_missing_piece(tmp_path):
     assert len(problems) == 2
     assert any("اللوجو" in problem for problem in problems)
     assert any("خط" in problem for problem in problems)
+
+
+@pytest.mark.skipif(not all(assemble.available().values()), reason="ffmpeg/ffprobe not installed")
+def test_a_silent_mux_is_caught_by_the_level_check(tmp_path):
+    """A stream that exists is not audio that plays: this is the check that tells them apart."""
+    from tools.video_production import revideo_bridge
+
+    silent = tmp_path / "silent.mp4"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
+                    "color=c=black:s=320x240:d=1", "-f", "lavfi", "-i",
+                    "anullsrc=r=24000:cl=mono", "-shortest", "-c:v", "libx264",
+                    "-c:a", "aac", str(silent)], check=True)
+    levels = revideo_bridge.audio_level(silent)
+    assert levels["mean_volume"] < -50.0
+    with pytest.raises(RuntimeError, match="صامت"):
+        revideo_bridge.mux_audio(silent, silent, tmp_path / "out.mp4")
+
+
+@pytest.mark.skipif(not all(assemble.available().values()), reason="ffmpeg/ffprobe not installed")
+def test_a_real_narration_survives_the_mux(tmp_path):
+    """The mux takes the narration, not the renderer's own silent track."""
+    from tools.video_production import revideo_bridge
+
+    video = tmp_path / "picture.mp4"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
+                    "color=c=black:s=320x240:d=1", "-f", "lavfi", "-i",
+                    "anullsrc=r=24000:cl=mono", "-shortest", "-c:v", "libx264",
+                    "-c:a", "aac", str(video)], check=True)
+    voice = tmp_path / "voice.wav"
+    audio.write_wav(voice, audio.tone(220, 0.9, amp=0.5))
+    out = revideo_bridge.mux_audio(video, voice, tmp_path / "final.mp4")
+    levels = revideo_bridge.audio_level(out)
+    assert levels["mean_volume"] > -50.0
+    assert levels["max_volume"] > -20.0

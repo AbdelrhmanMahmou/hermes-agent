@@ -1,5 +1,5 @@
 import {all, createRef, easeInOutCubic, easeOutCubic, makeProject, waitFor} from '@revideo/core';
-import {Audio, Circle, Layout, Line, Rect, Txt, makeScene2D} from '@revideo/2d';
+import {Circle, Layout, Line, Rect, Txt, makeScene2D} from '@revideo/2d';
 import spec from './spec.json';
 
 // One template, driven by spec.json. Composition rules, learned by looking at the frames:
@@ -61,7 +61,6 @@ function sceneFor(entry: SceneSpec, index: number) {
 
     view.add(
       <Layout>
-        {index === 0 && data.audio ? <Audio src={data.audio} /> : null}
 
         {/* the panel is always on screen: the scene changes what is inside it, not the panel */}
         <Rect

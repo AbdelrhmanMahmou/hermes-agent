@@ -49,6 +49,55 @@ def render(spec: dict[str, Any], out_name: str = "spec-video.mp4",
     return output
 
 
+def audio_level(path: Path) -> dict[str, float]:
+    """The real level of the finished file, in dB. A stream existing proves nothing.
+
+    Measured with ffmpeg's volumedetect on the muxed mp4, not on the source wav: the whole
+    point is to catch a mix that went in empty.
+    """
+    if not shutil.which("ffmpeg"):
+        raise RuntimeError("ffmpeg is not on PATH: cannot measure the audio level")
+    done = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-i", str(path), "-af", "volumedetect", "-f", "null", "-"],
+        capture_output=True, text=True, timeout=300, check=False)
+    levels: dict[str, float] = {}
+    for line in (done.stderr or "").splitlines():
+        for key in ("mean_volume", "max_volume"):
+            if key in line:
+                try:
+                    levels[key] = float(line.split(key + ":")[1].split("dB")[0].strip())
+                except (IndexError, ValueError):
+                    continue
+    return levels
+
+
+def mux_audio(video: Path, audio: Path, out_path: Path) -> Path:
+    """Put the narration into the rendered picture, then prove it is audible.
+
+    Revideo's own <Audio> element did not receive the file in this setup, and a stream that
+    exists but is empty is the worst outcome: it passes every duration check. So the audio is
+    muxed here with ffmpeg, and the result is measured - below -50 dB mean the render fails
+    instead of shipping.
+    """
+    if not shutil.which("ffmpeg"):
+        raise RuntimeError("ffmpeg is not on PATH: cannot mux the narration")
+    done = subprocess.run(
+        # -map is the whole fix: without it ffmpeg takes the first audio stream, which is the
+        # renderer's own silent track, and the narration is dropped on the floor.
+        ["ffmpeg", "-y", "-v", "error", "-i", str(video), "-i", str(audio),
+         "-map", "0:v:0", "-map", "1:a:0",
+         "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(out_path)],
+        capture_output=True, text=True, timeout=1800, check=False)
+    if done.returncode != 0 or not out_path.is_file():
+        tail = (done.stderr or "").strip().splitlines()[-4:]
+        raise RuntimeError("muxing the narration failed: " + " | ".join(tail))
+    levels = audio_level(out_path)
+    if levels.get("mean_volume", -91.0) < -50.0:
+        raise RuntimeError(
+            f"الصوت في الفايل صامت (mean_volume {levels.get('mean_volume')} dB) — الرندر مرفوض")
+    return out_path
+
+
 def spec_from_video_spec(spec, *, audio: Optional[str] = None) -> dict[str, Any]:
     """Our own spec, translated into the renderer's. Text and elements only; no invention."""
     return {
