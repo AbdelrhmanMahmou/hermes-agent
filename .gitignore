@@ -374,3 +374,6 @@ apps/desktop/.dist-build*
 !vendor/well-architected/**
 /vendor/well-architected/node_modules/
 /vendor/well-architected/packages/*/dist/
+
+# The framework's route/brief cache (regenerated, never shared)
+/.well-architected/cache/
