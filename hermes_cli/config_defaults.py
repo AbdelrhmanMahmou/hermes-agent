@@ -1949,17 +1949,15 @@ DEFAULT_CONFIG: dict[str, Any] = {
             # Range 200..60000.
             "listing_max_tokens": 4000,
             # Tools replaced by the bridge by default. This list intentionally includes cold,
-            # event-triggered built-ins; an explicit list replaces it wholesale and [] keeps every
-            # tool eager. The runtime fallback in tools/deferral.py derives from this value.
+            # event-triggered built-ins (`brief`: runs on its own once configured); an explicit list
+            # replaces it wholesale and [] keeps every tool eager. tools/deferral.py derives the fallback.
             "defer": [
                 "computer_use", "session_search", "image_generate",
                 "todo_list", "process_manage", "cronjob_manage", "browser_vault", "text_to_speech",
                 # Desktop GUI surface (desktop_ui, project and catalog toolsets)
                 "drive_preview", "gui_tour", "desktop_preview", "annotate_preview", "manage_catalog",
                 "show_tip", "desktop_project", "close_terminal",
-                "set_theme", "read_terminal", "read_window_below", "focus_pane",
-                # Runs on its own once configured, so it stays out of every call's tool list.
-                "brief",
+                "set_theme", "read_terminal", "read_window_below", "focus_pane", "brief",
             ],
         },
         # Remote connector discovery/lifecycle through the Nous tool gateway.
