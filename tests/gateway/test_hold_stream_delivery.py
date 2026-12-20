@@ -102,7 +102,11 @@ async def _deliver(chat, *, hold, monkeypatch):
 
     home = Path(os.environ["HERMES_HOME"])
     platform = Platform.SLACK if chat.platform == Platform.RELAY else Platform.TELEGRAM
-    source = SessionSource(platform=platform, chat_id="c1", chat_type="dm", user_id="u1")
+    # The gate admitted this sender: role_for_source (gateway/guest_tier.py:72) reads
+    # `role_authorized`, and an unadmitted sender runs as `blocked` with no tools at all - the
+    # scripted turn below opens with a `todo_list` call, so the request must carry tools.
+    source = SessionSource(platform=platform, chat_id="c1", chat_type="dm", user_id="u1",
+                           role_authorized=True)
     event = MessageEvent(text="show me the config", source=source, message_type=MessageType.TEXT)
     session_key = f"agent:main:{platform.value}:dm:c1"
     with FakeLLMServer(redactor_turn(delay_per_chunk=0.03)) as srv:
