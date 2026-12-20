@@ -75,6 +75,7 @@ After difficult/iterative tasks, offer to save as a skill. If a skill you loaded
     - spike: Throwaway experiments to validate an idea before build.
     - systematic-debugging: 4-phase root cause debugging: understand bugs before fixing.
     - test-driven-development: TDD: enforce RED-GREEN-REFACTOR, tests before code.
+    - well-architected: Route a change to its owning architecture rule and checks.
   - blocked-page-recovery: Use when a fetch fails: 403/429, paywall, WAF, bot wall.
 </available_skills>
 
