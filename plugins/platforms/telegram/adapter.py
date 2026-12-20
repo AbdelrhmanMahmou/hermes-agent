@@ -122,7 +122,7 @@ try:
     except ImportError:
         LinkPreviewOptions = None
     from telegram.ext import (
-        Application, CommandHandler, CallbackQueryHandler, InlineQueryHandler, MessageHandler as TelegramMessageHandler,
+        Application, CommandHandler, CallbackQueryHandler, InlineQueryHandler, MessageHandler as TelegramMessageHandler, PollAnswerHandler,
         ContextTypes, TypeHandler, filters)
     from telegram.constants import ParseMode, ChatType
     from telegram.request import HTTPXRequest
@@ -139,6 +139,7 @@ except ImportError as _import_exc:
     Application: Any = None
     CommandHandler: Any = None
     CallbackQueryHandler: Any = None
+    PollAnswerHandler: Any = None
     InlineQueryHandler: Any = None
     TypeHandler: Any = None
     TelegramMessageHandler: Any = None
@@ -284,6 +285,7 @@ def check_telegram_requirements() -> bool:
     global TELEGRAM_AVAILABLE, Update, Bot, Message, InlineKeyboardButton
     global InlineKeyboardMarkup, LinkPreviewOptions, Application
     global CommandHandler, CallbackQueryHandler, InlineQueryHandler, TelegramMessageHandler
+    global PollAnswerHandler
     global ContextTypes, filters, ParseMode, ChatType, HTTPXRequest, TypeHandler
     if TELEGRAM_AVAILABLE:
         return True
@@ -299,8 +301,8 @@ def check_telegram_requirements() -> bool:
         Update, Bot, Message, InlineKeyboardButton, InlineKeyboardMarkup = (
             getattr(_tg, n) for n in ("Update", "Bot", "Message", "InlineKeyboardButton", "InlineKeyboardMarkup"))
         LinkPreviewOptions = getattr(_tg, "LinkPreviewOptions", None)
-        Application, CommandHandler, CallbackQueryHandler, InlineQueryHandler, TelegramMessageHandler = (
-            getattr(_ext, n) for n in ("Application", "CommandHandler", "CallbackQueryHandler", "InlineQueryHandler", "MessageHandler"))
+        Application, CommandHandler, CallbackQueryHandler, InlineQueryHandler, TelegramMessageHandler, PollAnswerHandler = (
+            getattr(_ext, n) for n in ("Application", "CommandHandler", "CallbackQueryHandler", "InlineQueryHandler", "MessageHandler", "PollAnswerHandler"))
         ContextTypes, filters, TypeHandler = _ext.ContextTypes, _ext.filters, _ext.TypeHandler
         ParseMode, ChatType = _const.ParseMode, _const.ChatType
         HTTPXRequest = _req.HTTPXRequest
@@ -485,6 +487,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         return utf16_len
 
     def __init__(self, config: PlatformConfig):
+        self._poll_state: dict[str, dict[str, Any]] = {}
         super().__init__(config, Platform.TELEGRAM)
         extra = self.config.extra
         self._app: Optional[Application] = None
@@ -2717,6 +2720,8 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         prior = {id(h) for hs in table.values() for h in hs} if isinstance(table, dict) else set()
         app.add_handler(TelegramMessageHandler((filters.TEXT | rich_message_filter(filters)) & ~filters.COMMAND, self._handle_text_message))
         app.add_handler(TelegramMessageHandler(filters.COMMAND, self._handle_command))
+        if PollAnswerHandler is not None:  # a tap on a poll we sent, not a typed answer
+            app.add_handler(PollAnswerHandler(self._handle_poll_answer))
         app.add_handler(TelegramMessageHandler(filters.LOCATION | getattr(filters, "VENUE", filters.LOCATION), self._handle_location_message))
         from plugins.platforms.telegram.telegram_dice import handle_dice_message  # #78719
         app.add_handler(TelegramMessageHandler(filters.Dice.ALL, lambda u, c: handle_dice_message(self, u, c)))
@@ -3972,6 +3977,74 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         return await self._send_prompt(
             "send_choice_picker", chat_id, metadata, build, thread_id=metadata.get("thread_id") if metadata else None,
             reply_to_mode=self._reply_to_mode)
+
+    async def send_poll(
+        self, chat_id: str, question: str, options: list, session_key: str, on_answer_selected,
+        metadata: Optional[dict[str, Any]] = None,
+    ) -> SendResult:
+        """Send a real Telegram poll: he answers with one tap, not by typing a number.
+
+        A poll is the right shape for "which of these" when the list is short and the answer is
+        a single pick - the download quality chooser is exactly that. The poll id is remembered
+        with its options so the answer can be mapped back to the value the caller wanted, and
+        the poll is not anonymous: an anonymous poll tells us nothing about who answered.
+        """
+        labels = [str(option) for option in options if str(option).strip()]
+        if not labels:
+            return SendResult(success=False, error="No poll options")
+        if len(labels) > 10:  # Telegram refuses more than 10 answers
+            labels = labels[:10]
+        thread_id = self._metadata_thread_id(metadata)
+        payload: dict[str, Any] = {
+            "chat_id": chat_id,
+            "question": str(question)[:300],
+            "options": [{"text": label[:100]} for label in labels],  # Telegram's own limits
+            "is_anonymous": False,
+            "allows_multiple_answers": False,
+            "type": "regular",
+        }
+        if thread_id is not None:
+            payload["message_thread_id"] = thread_id
+        try:
+            msg = await _await_with_thread_deadline(
+                self._bot.do_api_request("sendPoll", api_kwargs=payload),
+                timeout=_TEXT_SEND_DEADLINE, label="telegram-poll", dump_on_blocked_loop=False)
+        except Exception as exc:
+            return SendResult(success=False, error=str(exc))
+        result = msg.get("result") if isinstance(msg, dict) and "result" in msg else msg
+        poll = (result or {}).get("poll") if isinstance(result, dict) else getattr(result, "poll", None)
+        poll_id = poll.get("id") if isinstance(poll, dict) else getattr(poll, "id", None)
+        message_id = (result or {}).get("message_id") if isinstance(result, dict) else getattr(result, "message_id", None)
+        if poll_id:
+            self._poll_state[str(poll_id)] = {
+                "chat_id": str(chat_id), "options": labels, "session_key": session_key,
+                "on_answer_selected": on_answer_selected,
+            }
+        return SendResult(success=bool(message_id), message_id=str(message_id) if message_id else None,
+                          error=None if message_id else "poll accepted with no message id")
+
+    async def _handle_poll_answer(self, update: Any, _context: Any) -> None:
+        """Turn a poll tap into the value the caller asked for."""
+        answer = getattr(update, "poll_answer", None)
+        if answer is None:
+            return
+        poll_id = getattr(answer, "poll_id", None)
+        state = self._poll_state.pop(str(poll_id), None) if poll_id else None
+        if not state:
+            return  # a poll we did not send, or one already answered
+        chosen = [int(index) for index in (getattr(answer, "option_ids", None) or [])]
+        if not chosen or chosen[0] >= len(state["options"]):
+            return
+        label = state["options"][chosen[0]]
+        callback = state.get("on_answer_selected")
+        if callback is None:
+            return
+        try:
+            outcome = callback(label, chosen[0])
+            if inspect.isawaitable(outcome):
+                await outcome
+        except Exception:
+            logger.exception("[Telegram] poll answer handler failed")
 
     async def _edit_result_text(self, query, result_text: str) -> None:
         """Replace a picker message with ``result_text`` (MarkdownV2, then plain, then give up), keyboard removed."""

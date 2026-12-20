@@ -367,3 +367,17 @@ registry.register(
     execution_timeout=1800.0,
     max_result_size_chars=4000,
 )
+
+
+def poll_options(menu: list[dict[str, Any]]) -> list[str]:
+    """The menu as poll answers: one line each, inside Telegram's own limits.
+
+    Telegram allows 2-10 answers and 100 characters each, so a very long list is trimmed here
+    rather than rejected by the API. The number stays in front of the label: the answer comes
+    back as text, and the number is what maps it to the option.
+    """
+    options = []
+    for item in menu[:10]:
+        label = f"{item['n']}. {item['label']} — {item.get('size_text', '')}".strip(" —")
+        options.append(label[:100])
+    return options

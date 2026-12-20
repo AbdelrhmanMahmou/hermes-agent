@@ -149,3 +149,18 @@ def test_the_single_option_path_picks_the_video_not_the_audio(monkeypatch, tmp_p
     monkeypatch.setattr(tool, "_download", lambda link, **kw: calls.update(kw) or {"success": True})
     tool.media_download_tool("https://x/y", output_dir=str(tmp_path))
     assert calls["audio_only"] is False
+
+
+def test_the_poll_options_fit_telegrams_limits():
+    menu = [{"n": index, "label": "720p mp4", "size_text": "317 ميجا"} for index in range(1, 14)]
+    options = tool.poll_options(menu)
+    assert len(options) == 10                     # Telegram refuses more than ten answers
+    assert all(len(option) <= 100 for option in options)
+    assert options[0].startswith("1. 720p mp4")
+
+
+def test_the_poll_option_keeps_the_number_that_maps_it_back():
+    menu = tool.build_menu(FAKE_INFO)
+    options = tool.poll_options(menu)
+    assert options[0].startswith("1. صوت")
+    assert any(option.startswith("3. 720p") for option in options)
