@@ -752,6 +752,8 @@ include = [
   "freegames.*",
   "briefing",
   "briefing.*",
+  "awareness",
+  "awareness.*",
   "acp_adapter",
   "plugins",
   "plugins.*",
