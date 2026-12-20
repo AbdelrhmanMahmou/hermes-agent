@@ -23,7 +23,7 @@ from hermes_dir_acl import make_user_dir, unusable_dir_remedy
 from gateway.platforms.base_log_safety import _log_safe_path, describe_proxy_error, env_proxy_for_redaction, safe_proxy_url_for_log, safe_url_for_log
 from gateway.platforms.base_image_sniff import _looks_like_image
 from gateway.platforms.base_media_flags import pad_inline_flags
-from gateway.platforms.voice_intent import copyable_part, infer_reply_register
+from gateway.platforms.voice_intent import copyable_part, decide_reply_register
 from gateway.platforms.base_kanban_media import _kanban_attachment_roots, _kanban_board_db_paths
 from gateway.run_plugin_rewire import snapshot_platform_factories, wire_platform_handlers
 from gateway.runtime_footer import footer_onto_photo_caption, send_footer_unless_captioned
@@ -3982,27 +3982,39 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         from gateway.platforms.base_auto_tts import synthesize_auto_tts
         return await synthesize_auto_tts(self, text_content, source, build_auto_tts_output_path)
 
-    def _infer_reply_register(self, event: MessageEvent) -> str:
-        """Voice or text for this reply, inferred from the whole turn (see voice_intent)."""
-        streaks = getattr(self, "_voice_streak_by_chat", None)
-        if streaks is None:
-            streaks = self._voice_streak_by_chat = {}
+    def _reply_turns(self, chat_id: str) -> list[dict]:
+        """The last few turns of this chat as the register decision sees them (form + words)."""
+        turns = getattr(self, "_reply_turns_by_chat", None)
+        if turns is None:
+            turns = self._reply_turns_by_chat = {}
+        return turns.setdefault(chat_id, [])
+
+    def _record_reply_turn(self, chat_id: str, *, role: str, form: str, text: str) -> None:
+        turns = self._reply_turns(chat_id)
+        turns.append({"role": role, "form": form, "text": text or ""})
+        del turns[:-6]
+
+    async def _reply_register(self, event: MessageEvent, busy: Optional[str] = None) -> str:
+        """Voice or text for this reply, decided by the model over the whole turn.
+
+        The decision gets the last few turns with their form, what he just sent and in what form,
+        and what the assistant is in the middle of; a failed call mirrors how he wrote last.
+        """
         chat_id = event.source.chat_id
-        is_voice_in = getattr(event, "message_type", None) == MessageType.VOICE
-        streak = streaks.get(chat_id, 0)
-        register = infer_reply_register(
-            message_type="voice" if is_voice_in else "text",
-            user_text=getattr(event, "text", "") or "",
-            voice_streak=streak)
-        streaks[chat_id] = streak + 1 if register == "voice" else 0
+        form = "voice" if getattr(event, "message_type", None) == MessageType.VOICE else "text"
+        text = getattr(event, "text", "") or ""
+        register, why = await decide_reply_register(
+            turns=self._reply_turns(chat_id), current_text=text, message_type=form, busy=busy)
+        self._record_reply_turn(chat_id, role="user", form=form, text=text)
+        logger.debug("[%s] reply register=%s (%s)", self.name, register, why)
         return register
 
-    def _wants_auto_tts(self, event: MessageEvent, session_key: str, interrupt_event: asyncio.Event,
+    async def _wants_auto_tts(self, event: MessageEvent, session_key: str, interrupt_event: asyncio.Event,
                         text_content: str, media_files: list) -> bool:
         """Auto-TTS on voice input (voice-first), gated by /voice or voice.auto_tts; skipped when streaming
         TTS already delivered audio this turn or the reply carries audio (an image or a file still speaks)."""
         generation = getattr(interrupt_event, "_hermes_run_generation", None)
-        register = self._infer_reply_register(event)
+        register = await self._reply_register(event)
         return bool(
             self._should_auto_tts_for_chat(event.source.chat_id) and register == "voice"
             and text_content and not any(os.path.splitext(p)[1].lower() in _AUDIO_EXTS for p, _ in media_files)
@@ -4340,7 +4352,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
                 # Final content gets notify=True; typing metadata stays unmarked (thread-strict).
                 _final_thread_metadata = _mark_notify_metadata(_thread_metadata)
                 _tts_paths, _tts_requested_path = [], None
-                if self._wants_auto_tts(
+                if await self._wants_auto_tts(
                         event, session_key, interrupt_event, text_content, media_files):
                     _tts_paths, _tts_requested_path = await self._synthesize_auto_tts(text_content, event.source)
                 # TTS plays before text; generated files are removed afterwards.
@@ -4353,6 +4365,8 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
                     finally:
                         with contextlib.suppress(OSError):
                             os.remove(_tts_path)
+                self._record_reply_turn(event.source.chat_id, role="assistant",
+                                        form="voice" if _tts_paths else "text", text=text_content)
                 if not _tts_paths and _tts_requested_path is not None:
                     with contextlib.suppress(OSError):
                         os.remove(_tts_requested_path)

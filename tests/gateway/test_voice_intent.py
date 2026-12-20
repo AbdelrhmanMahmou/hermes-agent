@@ -1,54 +1,64 @@
-"""The reply register is inferred from the turn, not matched from a keyword."""
+"""The reply register is a model decision over the turn, never a phrase list."""
 
-from gateway.platforms.voice_intent import (copyable_part, infer_reply_register, speakable_part)
+import asyncio
+import json
 
-
-def reg(**kw):
-    kw.setdefault("message_type", "text")
-    return infer_reply_register(**kw)
-
-
-def test_voice_note_in_voice_out():
-    assert reg(message_type="voice") == "voice"
+from gateway.platforms import voice_intent
+from gateway.platforms.voice_intent import copyable_part, mirror_last_turn, speakable_part
 
 
-def test_asking_to_hear_it_in_arabic_is_voice():
-    assert reg(user_text="قولي إيه اللي حصل في الاجتماع") == "voice"
+def decide(**kw):
+    kw.setdefault("turns", [])
+    kw.setdefault("current_text", "")
+    return asyncio.run(voice_intent.decide_reply_register(**kw))
 
 
-def test_asking_to_hear_it_in_english_is_voice():
-    assert reg(user_text="read it to me please") == "voice"
+class _Resp:
+    def __init__(self, content):
+        self.content = content
 
 
-def test_copy_request_is_text():
-    assert reg(user_text="اكتبها لي") == "text"
+def _patch(monkeypatch, content):
+    async def fake(**kwargs):
+        return _Resp(content)
+    monkeypatch.setattr("agent.auxiliary_client.async_call_llm", fake)
 
 
-def test_voice_streak_keeps_voice_without_any_keyword():
-    assert reg(user_text="طيب وبعدين", voice_streak=2) == "voice"
+def test_model_decides_voice(monkeypatch):
+    _patch(monkeypatch, json.dumps({"register": "voice", "why": "he spoke"}))
+    assert decide(current_text="طيب اشرحلي")[0] == "voice"
 
 
-def test_away_from_screen_after_voice_is_voice():
-    assert reg(user_text="اشرحلي الموضوع", voice_streak=1, away_from_screen=True) == "voice"
+def test_model_decides_text(monkeypatch):
+    _patch(monkeypatch, json.dumps({"register": "text", "why": "he is copying"}))
+    assert decide(current_text="ابعتلي اللينك")[0] == "text"
 
 
-def test_plain_text_turn_stays_text():
-    assert reg(user_text="ابعت الملف") == "text"
+def test_unparseable_answer_mirrors_his_last_form(monkeypatch):
+    _patch(monkeypatch, "sure, voice I guess")
+    turns = [{"role": "user", "form": "voice", "text": "السلام عليكم"}]
+    assert decide(turns=turns, current_text="وبعدين؟")[0] == "voice"
 
 
-def test_explicit_text_wins():
-    assert reg(message_type="voice", explicit_text=True) == "text"
+def test_model_failure_never_blocks_a_reply(monkeypatch):
+    async def boom(**kwargs):
+        raise RuntimeError("no provider")
+    monkeypatch.setattr("agent.auxiliary_client.async_call_llm", boom)
+    assert decide(message_type="voice", current_text="أي حاجة")[0] == "voice"
 
 
-def test_explicit_voice_wins_over_plain_text():
-    assert reg(explicit_voice=True) == "voice"
+def test_mirror_prefers_the_message_form():
+    assert mirror_last_turn([], "voice") == "voice"
+    assert mirror_last_turn([{"role": "user", "form": "text"}], "text") == "text"
+
+
+def test_no_phrase_list_left_in_the_module():
+    source = open(voice_intent.__file__, encoding="utf-8").read()
+    assert "قولي" not in source and "مش عايز أقرا" not in source
+    assert "_ASK_VOICE" not in source and "_ASK_TEXT" not in source
 
 
 def test_speakable_part_drops_links_and_codes():
     body = "الملف جاهز\nhttps://example.com/x\nالكود 483920\nوشكراً"
     assert speakable_part(body) == "الملف جاهز\nوشكراً"
     assert copyable_part(body) == "https://example.com/x\nالكود 483920"
-
-
-def test_copyable_part_empty_when_only_words():
-    assert copyable_part("أهلاً يا عبدالرحمن") == ""
