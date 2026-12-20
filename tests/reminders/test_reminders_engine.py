@@ -58,9 +58,18 @@ def test_a_reminder_that_came_due_while_the_bot_was_off_fires_on_return_and_says
     engine.tick()
 
     _route, text = deliveries.sent[0]
-    assert "متأخر 180 دقيقة" in text
+    assert "متأخر 3 ساعة" in text
     assert text.endswith("اتصل بأمك")
     assert store.load()["reminders"][0]["late"] is True
+
+
+def test_the_late_note_uses_the_largest_unit_that_reads(tmp_path):
+    for hours, expected in ((2, "ساعة"), (48, "يوم")):
+        store = _store(tmp_path, user_id=f"late-{hours}")
+        _armed(store, due_at=NOW - timedelta(hours=hours))
+        deliveries = _Deliveries()
+        engine_mod.ReminderEngine(root=tmp_path, deliver_fn=deliveries, now_fn=lambda: NOW).tick()
+        assert expected in deliveries.sent[0][1], deliveries.sent[0][1]
 
 
 def test_an_english_reminder_gets_an_english_late_note(tmp_path):

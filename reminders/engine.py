@@ -45,11 +45,19 @@ def speaks_arabic(record: dict[str, Any]) -> bool:
 
 
 def late_notice(record: dict[str, Any], seconds_late: float) -> str:
-    """The opening that says a reminder is late, in the language the reminder is in."""
-    minutes = max(1, round(seconds_late / 60))
+    """The opening that says a reminder is late, in its own language and at a readable size."""
     if speaks_arabic(record):
-        return f"⏰ (متأخر {minutes} دقيقة) "
-    return f"⏰ (late by {minutes} min) "
+        return f"⏰ (متأخر {_duration(seconds_late, 'دقيقة', 'ساعة', 'يوم')}) "
+    return f"⏰ (late by {_duration(seconds_late, 'min', 'hour', 'day')}) "
+
+
+def _duration(seconds: float, minute: str, hour: str, day: str) -> str:
+    """Minutes up to 90, then hours up to 36, then days - the largest unit that reads naturally."""
+    if seconds < 90 * 60:
+        return f"{max(1, round(seconds / 60))} {minute}"
+    if seconds < 36 * 3600:
+        return f"{max(1, round(seconds / 3600))} {hour}"
+    return f"{max(1, round(seconds / 86400))} {day}"
 
 
 class ReminderEngine:
