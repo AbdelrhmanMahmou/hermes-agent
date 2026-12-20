@@ -35,6 +35,7 @@ def _route_from_turn() -> dict[str, Any]:
                 "chat_id": str(get_session_env("HERMES_SESSION_CHAT_ID", "") or ""),
                 "thread_id": str(get_session_env("HERMES_SESSION_THREAD_ID", "") or "") or None}
     except Exception:
+        logger.debug("api._route_from_turn swallowed an exception", exc_info=True)
         return {}
 
 
