@@ -1958,6 +1958,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
                 "drive_preview", "gui_tour", "desktop_preview", "annotate_preview", "manage_catalog",
                 "show_tip", "desktop_project", "close_terminal",
                 "set_theme", "read_terminal", "read_window_below", "focus_pane",
+                # Runs on its own once configured, so it stays out of every call's tool list.
+                "brief",
             ],
         },
         # Remote connector discovery/lifecycle through the Nous tool gateway.

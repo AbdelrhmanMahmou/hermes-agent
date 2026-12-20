@@ -295,7 +295,7 @@ def brief_tool(action: str = "now", **args: Any) -> str:
 
 BRIEF_SCHEMA: dict[str, Any] = {
     "name": "brief",
-    "description": """The daily brief: whatever his sources found today, filtered to what is worth his attention, sent at his own moment.
+    "description": """The daily brief: what his sources found today, sent at his own hour.
 
 'sources' lists the declared sources (free games first) and which are on. 'now' builds today's
 brief without sending it - the same text the morning sends. 'schedule' turns the daily brief on: it
