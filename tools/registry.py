@@ -105,6 +105,7 @@ _TOOL_MODULES: tuple[str, ...] = (
     "tools.kanban_tools",
     "tools.media_download_tool",
     "tools.prayer_times_tool",
+    "tools.presence_tool",
     "tools.memory_tool",
     "tools.preview_tool",
     "tools.process_manage_tool",

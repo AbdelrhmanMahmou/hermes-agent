@@ -147,6 +147,10 @@ TOOLSETS = {
         "another - the engine stays a swappable command",
         ["voice"],
     ),
+    "presence": _ts(
+        "Quiet-hours check-in: reach out with a voice note when the speaker has been away",
+        ["presence"],
+    ),
     "prayer": _ts(
         "Prayer times for a city and day, computed locally: no API, no key, no credit",
         ["prayer_times"],
