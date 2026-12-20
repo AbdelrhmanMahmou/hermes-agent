@@ -81,6 +81,8 @@ MEDIA_DOWNLOAD_SCHEMA: dict[str, Any] = {
 
 MENU_FILE = ".media_download_menu.json"
 _BEST_WORDS = ("best", "أحسن", "احسن", "أعلى", "اعلى", "أفضل", "افضل", "highest")
+# "نزّل الصوت" is a request for the audio, not for the video - his own example of a change
+_AUDIO_WORDS = ("صوت", "أوديو", "اوديو", "audio", "mp3", "أغنية", "اغنية", "song", "music")
 
 
 def ytdlp_version() -> str:
@@ -265,6 +267,13 @@ def _wants_best(request: str, best: bool) -> bool:
     return any(word in text for word in _BEST_WORDS)
 
 
+def _wants_audio(request: str, audio_only: bool) -> bool:
+    if audio_only:
+        return True
+    text = (request or "").casefold()
+    return any(word in text for word in _AUDIO_WORDS)
+
+
 def _named_quality(request: str) -> Optional[int]:
     match = re.search(r"\b(2160|1440|1080|720|480|360|240)\b", request or "")
     return int(match.group(1)) if match else None
@@ -289,6 +298,7 @@ def media_download_tool(url: str, request: str = "", choice: Optional[int] = Non
     if cookies_file and not Path(cookies_file).is_file():
         return tool_error(f"ملف الكوكيز مش موجود: {cookies_file}")
 
+    audio_only = _wants_audio(request, audio_only)
     wanted_quality = quality or _named_quality(request)
     # he already said what he wants: no menu
     if audio_only or _wants_best(request, best) or wanted_quality:

@@ -164,3 +164,19 @@ def test_the_poll_option_keeps_the_number_that_maps_it_back():
     options = tool.poll_options(menu)
     assert options[0].startswith("1. صوت")
     assert any(option.startswith("3. 720p") for option in options)
+
+
+@pytest.mark.parametrize("request_text", ["نزّل الصوت", "download the audio", "عايز الأغنية دي mp3"])
+def test_asking_for_the_audio_by_name_skips_the_video_menu(monkeypatch, tmp_path, request_text):
+    calls = {}
+    monkeypatch.setattr(tool, "_download", lambda link, **kw: calls.update(kw) or {"success": True})
+    tool.media_download_tool("https://x/y", request=request_text, output_dir=str(tmp_path))
+    assert calls["audio_only"] is True
+
+
+def test_a_plain_download_is_still_a_video(monkeypatch, tmp_path):
+    monkeypatch.setattr(tool, "probe", lambda url, **kw: FAKE_INFO)
+    monkeypatch.setattr(tool, "_download", lambda link, **kw: {"success": True})
+    result = json.loads(tool.media_download_tool("https://x/y", request="نزّل الفيديو ده",
+                                                 output_dir=str(tmp_path)))
+    assert result["needs_choice"] is True
