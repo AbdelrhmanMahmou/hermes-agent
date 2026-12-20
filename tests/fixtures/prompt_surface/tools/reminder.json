@@ -1,0 +1,76 @@
+{
+  "description": "One-shot reminders and prayer-time reminders for the person in this conversation.\n\n'set' with 'when' (\"in 30m\", \"21:30\", \"tomorrow 08:00\", or an ISO timestamp) and 'text' reminds them\nonce, in their own time zone, into this chat - and says it is late if it fires after the bot was off.\n'list' / 'cancel' manage theirs; 'prayer_set' (their city, or latitude+longitude) nudges before each\nadhan and asks after it; 'prayed' records that they prayed; 'prayer_off' stops the nudges.\nEach person's reminders are theirs alone.",
+  "name": "reminder",
+  "parameters": {
+    "properties": {
+      "action": {
+        "enum": [
+          "set",
+          "list",
+          "cancel",
+          "prayer_set",
+          "prayer_off",
+          "prayed",
+          "status"
+        ],
+        "type": "string"
+      },
+      "city": {
+        "description": "prayer_set: e.g. cairo, alexandria, riyadh.",
+        "type": "string"
+      },
+      "follow_up_minutes": {
+        "description": "prayer_set: minutes after it (default 30).",
+        "type": "integer"
+      },
+      "include_done": {
+        "description": "list: also show recent fired or cancelled.",
+        "type": "boolean"
+      },
+      "language": {
+        "description": "'ar' or 'en' for the reminder's own wording.",
+        "type": "string"
+      },
+      "latitude": {
+        "description": "prayer_set: when the city is not a preset.",
+        "type": "number"
+      },
+      "lead_minutes": {
+        "description": "prayer_set: minutes before the adhan (default 20).",
+        "type": "integer"
+      },
+      "longitude": {
+        "description": "prayer_set: when the city is not a preset.",
+        "type": "number"
+      },
+      "method": {
+        "description": "prayer_set: egyptian, mwl, isna, umm_al_qura, karachi.",
+        "type": "string"
+      },
+      "prayer": {
+        "description": "prayed: fajr, dhuhr, asr, maghrib or isha.",
+        "type": "string"
+      },
+      "reminder_id": {
+        "description": "cancel: the id from 'list'.",
+        "type": "string"
+      },
+      "text": {
+        "description": "set: what to remind them of.",
+        "type": "string"
+      },
+      "timezone": {
+        "description": "IANA zone for a naive time; remembered for next time.",
+        "type": "string"
+      },
+      "when": {
+        "description": "set: 'in 30m', '21:30', 'tomorrow 08:00', or an ISO timestamp.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "action"
+    ],
+    "type": "object"
+  }
+}

@@ -9,7 +9,8 @@ from gateway.user_scope import ALLOWED, BLOCKED, GUEST, OWNER
 
 UTILITY_TOOLSETS: tuple[str, ...] = (
     "prayer",         # their own city's times, computed locally
-    "cronjob",        # their own reminders and timers, scoped to their chat
+    "cronjob",        # their own scheduled tasks, scoped to their chat
+    "reminder",       # their own timers and prayer nudges, in their own space
     "todo",           # their own list
     "search",         # the open web
     "web",            # search and page extraction
