@@ -37,8 +37,9 @@ def wa_root() -> Path:
     value, and the environment it reads is the caller's, not the module's.
     """
     return Path(
+        # health: allow HX002 -- a checkout-path override for the vendored CLI, not a behavioural setting
         os.environ.get("HERMES_WA_ROOT") or REPO
-    )  # health: allow HX002 -- a checkout-path override for the vendored CLI, not a behavioural setting; tests point it at a fixture
+    )
 
 
 def wa_script() -> Path:

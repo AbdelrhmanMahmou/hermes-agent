@@ -55,6 +55,7 @@ def owner_ids(config: Optional[dict] = None, platform_key: str = "") -> frozense
     """The owner's own handles on a platform: ``HERMES_OWNER_ID`` (comma-separated) and the home
     channel the gateway delivers his notices to - its ``user_id``, and its ``chat_id`` (in a DM
     home the chat id IS the person; in a group home it matches no sender and decides nothing)."""
+    # health: allow HX002 -- the owner handle is read the way the door reads it, from the same env the platform allowlist uses
     ids = {part.strip() for part in str(os.environ.get("HERMES_OWNER_ID") or "").split(",") if part.strip()}
     platforms = (config or {}).get("platforms") or {}
     if isinstance(platforms, dict):

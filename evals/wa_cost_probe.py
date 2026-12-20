@@ -388,6 +388,45 @@ def _touched(prefixes: tuple[str, ...]) -> list[str]:
     return [line for line in done.stdout.splitlines() if line.startswith(prefixes)]
 
 
+def _print_reminder(result: dict) -> None:
+    print(f"reminder: {result['model_calls']} model calls over {len(result['scenarios'])} chats")
+    for row in result["scenarios"]:
+        print(f"  {row['model_calls']}  {row['scenario']}")
+
+
+def _print_briefing(result: dict) -> None:
+    print(f"briefing: {result['model_calls']} model calls for {result['items_in']} items")
+
+
+def _print_permission(result: dict) -> None:
+    print(f"permission: {result['corpus']} commands; the repo blocks {result['repo_hardline']} "
+          f"outright and sends {result['guardian_calls']} to the guardian model")
+    print(f"  the framework's guard blocks {result['framework_blocks']}, of which "
+          f"{result['framework_blocks_repo_misses']} the repo does not flag")
+    print(f"  guardian calls the framework saves: {result['guardian_calls_saved_by_framework']}")
+    if result["destructive_with_no_repo_finding"]:
+        print(f"  destructive with no repo finding: {result['destructive_with_no_repo_finding']}")
+
+
+def _print_code_change(result: dict) -> None:
+    print(f"code change: {result['topics']} tasks")
+    print(f"  baseline  {result['baseline_calls_mean']} calls, {result['baseline_tokens_mean']} tokens")
+    print(f"  framework {result['framework_calls_mean']} calls, {result['framework_tokens_mean']} tokens")
+    print(f"  answers the topic: baseline {result['baseline_answers']}/{result['topics']}, "
+          f"framework {result['framework_answers']}/{result['topics']}")
+    if result["unrouted"]:
+        print(f"  unrouted: {result['unrouted']}")
+
+
+# task -> the lines it prints. A new probe is one row here and one function above it.
+_PRINTERS = {
+    "reminder": _print_reminder,
+    "briefing": _print_briefing,
+    "permission": _print_permission,
+    "code_change": _print_code_change,
+}
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--json", action="store_true", help="machine-readable result")
@@ -404,30 +443,10 @@ def main(argv: list[str]) -> int:
         return 0
 
     for result in results:
-        task = result["task"]
         print("=" * 78)
-        if task == "reminder":
-            print(f"reminder: {result['model_calls']} model calls over {len(result['scenarios'])} chats")
-            for row in result["scenarios"]:
-                print(f"  {row['model_calls']}  {row['scenario']}")
-        elif task == "briefing":
-            print(f"briefing: {result['model_calls']} model calls for {result['items_in']} items")
-        elif task == "permission":
-            print(f"permission: {result['corpus']} commands; the repo blocks {result['repo_hardline']} "
-                  f"outright and sends {result['guardian_calls']} to the guardian model")
-            print(f"  the framework's guard blocks {result['framework_blocks']}, of which "
-                  f"{result['framework_blocks_repo_misses']} the repo does not flag")
-            print(f"  guardian calls the framework saves: {result['guardian_calls_saved_by_framework']}")
-            if result["destructive_with_no_repo_finding"]:
-                print(f"  destructive with no repo finding: {result['destructive_with_no_repo_finding']}")
-        elif task == "code_change":
-            print(f"code change: {result['topics']} tasks")
-            print(f"  baseline  {result['baseline_calls_mean']} calls, {result['baseline_tokens_mean']} tokens")
-            print(f"  framework {result['framework_calls_mean']} calls, {result['framework_tokens_mean']} tokens")
-            print(f"  answers the topic: baseline {result['baseline_answers']}/{result['topics']}, "
-                  f"framework {result['framework_answers']}/{result['topics']}")
-            if result["unrouted"]:
-                print(f"  unrouted: {result['unrouted']}")
+        printer = _PRINTERS.get(result["task"])
+        if printer is not None:
+            printer(result)
         touched = result.get("touched_by_the_integration")
         if touched is not None:
             print(f"  files this branch changes there: {touched or 'none'}")
