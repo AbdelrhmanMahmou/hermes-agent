@@ -46,6 +46,7 @@ class GatewayShareMixin:
         args = event.get_command_args() or ""
         if (event.get_command() or "") == "unshare":
             args = f"{args} private"
+        from gateway.people import FILE_NAME as PEOPLE_FILE, PeopleRegistry
         from gateway.share_audit import FILE_NAME, ShareAudit
         return handle_share(
             args, role=role, source=source, memory_root=memory_root(),
@@ -54,4 +55,5 @@ class GatewayShareMixin:
             chat_type=str(getattr(source, "chat_type", "") or ""),
             audit=ShareAudit(scope.root / FILE_NAME),
             actor=str(getattr(source, "user_id", "") or ""),
+            registry=PeopleRegistry(scope.root / PEOPLE_FILE),
         )

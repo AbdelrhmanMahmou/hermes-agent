@@ -4006,8 +4006,14 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         scope = UserScope(identity)
         owner = owner_space(config, platform_key)
         store_root = owner.root if owner is not None else scope.root
+        from gateway.people import FILE_NAME as PEOPLE_FILE, PeopleRegistry, canonical_viewer
         from gateway.share_audit import FILE_NAME, ShareAudit
-        return scope, SharingStore(store_root), identity.role == "owner", ShareAudit(store_root / FILE_NAME)
+        registry = PeopleRegistry(store_root / PEOPLE_FILE)
+        # One person, one identity: a grant names the person, so the same person writing from
+        # another platform is judged by the same grants.
+        viewer = canonical_viewer(identity.platform, identity.user_id, registry)
+        return (scope, SharingStore(store_root), identity.role == "owner",
+                ShareAudit(store_root / FILE_NAME), viewer)
 
     def _project_record_root(self) -> Optional[Path]:
         """The checkout whose comments/ folder documents this project, when there is one."""
@@ -4037,7 +4043,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         text = getattr(event, "text", "") or ""
         # Every durable read is scoped to the speaker; a refusal narrows the context, never widens it.
         # Scoped reads: a refusal is a silent miss for the asker and a log line for the owner.
-        scope, sharing_store, viewer_is_owner, audit = self._reply_scope(event.source)
+        scope, sharing_store, viewer_is_owner, audit, viewer = self._reply_scope(event.source)
         memory_dir = scope.probe("memory")
         if memory_dir is None and scope.identity.role != BLOCKED:
             # No memory space of their own: a note the owner shared with them, or with this group,
@@ -4051,7 +4057,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         context = assemble_reply_context(
             query=text, turns=self._reply_turns(chat_id), busy=busy,
             memory=memory_dir, project=project_dir or None,
-            sharing=sharing_store, viewer_id=scope.identity.user_id,
+            sharing=sharing_store, viewer_id=viewer,
             viewer_is_owner=viewer_is_owner, audit=audit,
             group_id=str(group_id) if group_id else None)
         register, why = await decide_reply_register(

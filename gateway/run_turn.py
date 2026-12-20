@@ -443,7 +443,11 @@ class GatewayTurnMixin(GatewayBackgroundMixin, GatewayTurnPrepareMixin, GatewayT
             space = owner_space(user_config, platform_key)
             if space is None:
                 return []
-            return granted_tools_for(SharingStore(space.root), str(getattr(source, "user_id", "") or ""))
+            from gateway.people import FILE_NAME as PEOPLE_FILE, PeopleRegistry, canonical_viewer
+            registry = PeopleRegistry(space.root / PEOPLE_FILE)
+            viewer = canonical_viewer(str(getattr(source, "platform", "") or ""),
+                                      str(getattr(source, "user_id", "") or ""), registry)
+            return granted_tools_for(SharingStore(space.root), viewer)
         except Exception:
             logger.debug("tool grant lookup failed for %s", getattr(source, "user_id", ""), exc_info=True)
             return []

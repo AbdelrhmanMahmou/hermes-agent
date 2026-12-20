@@ -173,12 +173,23 @@ def _describe(request: ShareRequest, note, *, chat_id: str) -> str:
 
 def handle_share(arg: str, *, role: str, source, memory_root: Optional[Path],
                  store: SharingStore, chat_id: str = "", chat_type: str = "",
-                 audit=None, actor: str = "") -> str:
+                 audit=None, actor: str = "", registry=None) -> str:
     """Run one /share or /unshare line. The reply is the whole result: nothing else is written."""
     if role != OWNER:
         # A command, not a record: saying it is the owner's tells the asker nothing about data.
         return "الأمر ده للمالك بس."
     words = (arg or "").strip().split()
+    if words and words[0].lower() in {"link", "اربط", "ربط"}:
+        if len(words) < 3 or registry is None:
+            return "استخدم: /share link <الاسم> <platform:id> [<platform:id> …]"
+        record = registry.link(words[1], [w for w in words[2:] if ":" in w])
+        return f"تمام — {record.get('name') or words[1]}: {', '.join(record.get('handles') or [])}."
+    if words and words[0].lower() in {"people", "الناس", "ناس"}:
+        linked = registry.people() if registry is not None else {}
+        if not linked:
+            return "مفيش حد مربوط بلسه. استخدم: /share link <الاسم> <platform:id>"
+        return "\n".join(f"- {rec.get('name') or pid}: {', '.join(rec.get('handles') or [])}"
+                         for pid, rec in sorted(linked.items()))
     if words and words[0].lower() in {"log", "السجل", "سجل"}:
         limit = 20
         if len(words) > 1 and words[1].isdigit():
@@ -200,7 +211,16 @@ def handle_share(arg: str, *, role: str, source, memory_root: Optional[Path],
     if request.scope == ANYONE:
         store.share_with_anyone(item_id, kind)
     elif request.scope == PEOPLE:
-        store.share_with_people(item_id, request.people, kind)
+        # A grant names a PERSON: a linked handle is stored as the person, so the same grant works
+        # from every platform that person writes from.
+        people = []
+        for handle in request.people:
+            person = registry.resolve(handle) if registry is not None else None
+            if person is None and ":" in handle and registry is not None:
+                platform, _, user_id = handle.partition(":")
+                person = registry.person_for(platform, user_id)
+            people.append(person or handle)
+        store.share_with_people(item_id, people, kind)
     elif request.scope == GROUP:
         store.share_with_group(item_id, request.group, kind)
     else:
@@ -208,7 +228,7 @@ def handle_share(arg: str, *, role: str, source, memory_root: Optional[Path],
     if audit is not None:
         audience = request.scope
         if request.scope == PEOPLE:
-            audience = "people:" + ",".join(request.people)
+            audience = "people:" + ",".join(people)
         elif request.scope == GROUP:
             audience = f"group:{request.group}"
         audit.record("share" if request.scope != PRIVATE else "revoke", kind=kind, item=item_id,
