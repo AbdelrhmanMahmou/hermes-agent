@@ -26,12 +26,14 @@ def _make_runner():
     runner = GatewayRunner.__new__(GatewayRunner)
     runner._agent_cache = {}
     runner._agent_cache_lock = threading.Lock()
+    runner._prefill_messages = []
     return runner
 
 
 def test_cached_desktop_agent_adopts_native_settings_without_rebuilding(tmp_path, monkeypatch):
     from agent.native_compaction import native_compaction_context_management
     from gateway.run_turn_runner import TurnRunner
+    from gateway.turn_context import TurnContext
     from gateway.session_policy import build_policy, policy_scope
 
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
@@ -41,15 +43,29 @@ def test_cached_desktop_agent_adopts_native_settings_without_rebuilding(tmp_path
     runner = _make_runner()
     runner._refresh_fallback_model = lambda: None
     runner._idle_compact_after_for_source = lambda *_: 0
-    ctx = SimpleNamespace(session_key="desktop", session_id="chat", source=None, _interrupt_depth=0,
-                          user_config=frozen, enabled_toolsets=[])
+    # A real TurnContext with its own defaults, not a SimpleNamespace: the fake kept losing fields
+    # as the turn grew, and a double that carries valid defaults only has to say what this test is
+    # about. The fresh-build path constructs ``ctx.AIAgent(**kwargs)``; the fake records what the
+    # turn asked for, so the assertions read the config-derived values, not a hand-set object.
+    def _fake_agent(**kwargs):
+        # The agent this test caches has a compressor; "auto" resolves against its threshold, which
+        # is the number the assertions read. The real constructor's default would hide that.
+        kwargs.pop("context_compressor", None)
+        return SimpleNamespace(context_compressor=SimpleNamespace(threshold_tokens=436_000), **kwargs)
+
+    source = SimpleNamespace(user_id="owner", user_id_alt=None, user_name="Owner", chat_id="chat",
+                             chat_name="desktop", chat_type="dm", thread_id=None, platform="desktop",
+                             is_bot=False)
+    ctx = TurnContext(message="", session_key="desktop", session_id="chat", source=source,
+                      user_config=frozen, enabled_toolsets=[], disabled_toolsets=[],
+                      AIAgent=_fake_agent)
     turn = TurnRunner(runner, ctx)
     runtime = {"api_mode": "codex_responses", "provider": "openai-codex", "base_url": "https://chatgpt.com/backend-api/codex"}
     route = {"model": "gpt-6.3-astra-900k", "runtime": runtime}
-    agent = SimpleNamespace(model=route["model"], **runtime, codex_responses_native_compaction=False,
-                            context_compressor=SimpleNamespace(threshold_tokens=436_000))
-    sig = runner._agent_config_signature(agent.model, runtime, [], "", cache_keys=runner._extract_cache_busting_config(frozen))
-    runner._agent_cache[ctx.session_key] = (agent, sig, None, ctx.session_id)
+    # Cold call: the turn builds through the fake and seeds the cache itself, so the test never
+    # hand-writes a cache entry whose key can drift from the one the lookup computes.
+    agent, reused = turn._resolve_turn_agent(route, "desktop", "", 10, None, {})
+    assert not reused
 
     def after_edit(text):
         path.write_text(text, encoding="utf-8")
