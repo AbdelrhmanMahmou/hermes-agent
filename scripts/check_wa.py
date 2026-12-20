@@ -105,8 +105,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         from architecture import check_map
         from architecture.route import cli_ready
-    except Exception as exc:  # a lane that cannot import must not fail a commit it cannot judge
-        traceback.print_exc()  # health: allow BLE001 -- the lane prints the traceback and returns 0, which is the boundary this rule asks for
+    except Exception as exc:  # health: allow BLE001 -- the lane prints the traceback and returns 0, which is the boundary this rule asks for
+        traceback.print_exc()
         print(f"wa: the framework lane could not load ({exc}); nothing to check")
         return 0
     if not cli_ready():
