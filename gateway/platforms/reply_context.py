@@ -42,7 +42,7 @@ def clear_cache() -> None:
 
 def recall_memory(query: str, *, root: Optional[Path] = None, limit: int = 4,
                   sharing=None, viewer_id: str = "", group_id: Optional[str] = None,
-                  viewer_is_owner: bool = False) -> list[str]:
+                  viewer_is_owner: bool = False, audit=None) -> list[str]:
     """The few memory notes closest to what he just said, as one-line reminders.
 
     A note is private until the owner shares it. The owner's own read is never filtered - they are
@@ -61,8 +61,14 @@ def recall_memory(query: str, *, root: Optional[Path] = None, limit: int = 4,
     for note in hits:
         note_id = str(getattr(note, "id", "") or "")
         if sharing is not None and note_id and not viewer_is_owner:
-            from gateway.sharing import NOTE, may_disclose
-            if not may_disclose(sharing.rule_for(note_id, NOTE), viewer_id, group_id=group_id):
+            from gateway.sharing import NOTE, PRIVATE, may_disclose
+            rule = sharing.rule_for(note_id, NOTE)
+            allowed = may_disclose(rule, viewer_id, group_id=group_id)
+            if audit is not None and rule.scope != PRIVATE:
+                # only what was actually shared is worth a line: who read it, and who did not
+                audit.record("read", kind=NOTE, item=note_id, viewer=viewer_id,
+                             group=group_id or "", outcome="shown" if allowed else "hidden")
+            if not allowed:
                 continue  # private unless the owner shared it: looks like it was never there
         title = getattr(note, "title", None) or getattr(note, "id", "")
         body = re.sub(r"\s+", " ", str(getattr(note, "body", "") or ""))[:220]
@@ -100,7 +106,7 @@ def project_record(root: Optional[Path], *, limit: int = 24) -> list[str]:
 def assemble(*, query: str, turns: list[dict], busy: Optional[str] = None,
              memory: Optional[Path] = None, project: Optional[Path] = None,
              sharing=None, viewer_id: str = "", group_id: Optional[str] = None,
-             viewer_is_owner: bool = False) -> str:
+             viewer_is_owner: bool = False, audit=None) -> str:
     """The decision's context: recent turns for tone, retrieved durable facts for meaning."""
     parts: list[str] = []
     record = project_record(project)
@@ -109,7 +115,7 @@ def assemble(*, query: str, turns: list[dict], busy: Optional[str] = None,
                      + "\n".join(record))
     remembered = (recall_memory(query, root=memory, sharing=sharing,
                                 viewer_id=viewer_id, group_id=group_id,
-                                viewer_is_owner=viewer_is_owner)
+                                viewer_is_owner=viewer_is_owner, audit=audit)
                   if memory is not None else [])
     if remembered:
         parts.append("From memory, closest to what he just said:\n" + "\n".join(remembered))

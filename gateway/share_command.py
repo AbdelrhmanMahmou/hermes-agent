@@ -172,11 +172,18 @@ def _describe(request: ShareRequest, note, *, chat_id: str) -> str:
 
 
 def handle_share(arg: str, *, role: str, source, memory_root: Optional[Path],
-                 store: SharingStore, chat_id: str = "", chat_type: str = "") -> str:
+                 store: SharingStore, chat_id: str = "", chat_type: str = "",
+                 audit=None, actor: str = "") -> str:
     """Run one /share or /unshare line. The reply is the whole result: nothing else is written."""
     if role != OWNER:
         # A command, not a record: saying it is the owner's tells the asker nothing about data.
         return "الأمر ده للمالك بس."
+    words = (arg or "").strip().split()
+    if words and words[0].lower() in {"log", "السجل", "سجل"}:
+        limit = 20
+        if len(words) > 1 and words[1].isdigit():
+            limit = max(1, min(int(words[1]), 50))
+        return audit.render(limit) if audit is not None else "مفيش حاجة في السجل لسه."
     request = parse_share(arg, chat_id=chat_id, chat_type=chat_type)
     if request is None:
         return USAGE
@@ -198,4 +205,12 @@ def handle_share(arg: str, *, role: str, source, memory_root: Optional[Path],
         store.share_with_group(item_id, request.group, kind)
     else:
         store.revoke(item_id, kind)
+    if audit is not None:
+        audience = request.scope
+        if request.scope == PEOPLE:
+            audience = "people:" + ",".join(request.people)
+        elif request.scope == GROUP:
+            audience = f"group:{request.group}"
+        audit.record("share" if request.scope != PRIVATE else "revoke", kind=kind, item=item_id,
+                     audience=audience, actor=actor, group=request.group or "")
     return _describe(request, found, chat_id=chat_id)

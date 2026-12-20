@@ -46,9 +46,12 @@ class GatewayShareMixin:
         args = event.get_command_args() or ""
         if (event.get_command() or "") == "unshare":
             args = f"{args} private"
+        from gateway.share_audit import FILE_NAME, ShareAudit
         return handle_share(
             args, role=role, source=source, memory_root=memory_root(),
             store=SharingStore(scope.root),
             chat_id=str(getattr(source, "chat_id", "") or ""),
             chat_type=str(getattr(source, "chat_type", "") or ""),
+            audit=ShareAudit(scope.root / FILE_NAME),
+            actor=str(getattr(source, "user_id", "") or ""),
         )
