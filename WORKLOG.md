@@ -97,3 +97,14 @@ has one option. `4b295f56`
 **A missing vcodec is unknown, not audio-only.** archive.org omits vcodec, so every video
 format was filtered out as audio. Verified live: 1) mp3, 2) 720p avi 317 MB, 3) 360p mp4
 59 MB, 4) 300p ogv 45 MB. `f9c77f65`
+
+**A message is read for what it means, not for the words in it.** `awareness/`: meanings (a
+moment, a repetition, a reference, a negation, an ordinal) read the same way in Arabic and English;
+the referent resolved from what was actually delivered - across a gap, through a rejection ("not
+yesterday's, the one before it"); capabilities declared by the meanings they consume, never by a
+phrase. An hour he did not name is asked for, and the answer completes the same intent. The three
+transcripts in `scripts/awareness_transcripts.py` cost no model call. `96b8f096`
+
+**The reading rides the turn, before the model is asked anything.** A question ends the turn; a note
+goes out as a sidecar on the current user message, so the stored transcript keeps his own words and
+the prompt cache keeps its prefix. A reading that fails is silence. `1bc42ce7`
