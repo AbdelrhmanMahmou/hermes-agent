@@ -148,7 +148,7 @@ def _drain_inbox(root: Path) -> list[str]:
     try:
         result = memory_ingest.apply(root, memory_ingest.extract(messages))
     except Exception as exc:  # a broken ingest keeps the inbox, never aborts the pass
-        logger.debug("memory ingest skipped, inbox kept: %s", exc)
+        logger.debug("memory ingest skipped, inbox kept: %s", exc, exc_info=True)
         return []
     memory_inbox.clear(root)
     return list(result.get("written") or []) + list(result.get("revived") or [])

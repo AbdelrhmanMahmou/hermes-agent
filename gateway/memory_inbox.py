@@ -50,7 +50,7 @@ def remember(text: str, *, at: Optional[float] = None, root: Optional[Path] = No
 
             root = get_hermes_home() / "memories"
         except Exception as exc:
-            logger.debug("memory inbox root unavailable: %s", exc)
+            logger.debug("memory inbox root unavailable: %s", exc, exc_info=True)
             return False
     try:
         path = inbox_path(Path(root))

@@ -105,6 +105,7 @@ def _zone(explicit: Optional[str]) -> str:
 
         return get_timezone_name() or "UTC"
     except Exception:  # a CLI or a test with no configured zone is still a zone: UTC
+        logger.debug("awareness: no configured zone, using UTC", exc_info=True)
         return "UTC"
 
 
@@ -117,7 +118,8 @@ def _route() -> dict[str, Any]:
             "chat_id": str(get_session_env("HERMES_SESSION_CHAT_ID", "") or ""),
             "thread_id": str(get_session_env("HERMES_SESSION_THREAD_ID", "") or "") or None,
         }
-    except Exception:
+    except Exception:  # no session context (a CLI, a test): nothing to route back to
+        logger.debug("awareness: no session context for the route", exc_info=True)
         return {"platform": "", "chat_id": "", "thread_id": None}
 
 
