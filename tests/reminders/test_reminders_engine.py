@@ -78,7 +78,8 @@ def test_an_english_reminder_gets_an_english_late_note(tmp_path):
     deliveries = _Deliveries()
     engine_mod.ReminderEngine(root=tmp_path, deliver_fn=deliveries, now_fn=lambda: NOW).tick()
 
-    assert deliveries.sent[0][1].startswith("⏰ (late by 20 min)")
+    assert deliveries.sent[0][1].startswith("⏰ (was due ")
+    assert "late by 20 min" in deliveries.sent[0][1]
 
 
 def test_a_failed_delivery_stays_pending_and_is_parked_after_the_last_attempt(tmp_path):
@@ -152,3 +153,43 @@ def test_a_timer_from_the_same_outage_is_still_delivered_late(tmp_path):
     engine_mod.ReminderEngine(root=tmp_path, deliver_fn=deliveries, now_fn=lambda: NOW).tick()
 
     assert deliveries.sent and "متأخر" in deliveries.sent[0][1]
+
+
+def _daily(store, *, due_at, text="اشرب مية", zone="Africa/Cairo", time="07:00"):
+    from zoneinfo import ZoneInfo
+    from reminders import schedule as schedule_mod
+    rule = schedule_mod.normalize_rule({"kind": "daily", "time": time}, zone=zone)
+    record = {"id": "rmd_daily", "kind": "timer", "text": text, "language": "ar",
+              "status": store_mod.PENDING, "due_at": due_at.isoformat(), "attempts": 0,
+              "repeat": rule, "timezone": zone,
+              "local_due": due_at.astimezone(ZoneInfo(zone)).isoformat(),
+              "route": {"platform": "whatsapp", "chat_id": "111"}}
+    with store.edit() as data:
+        data["reminders"].append(record)
+    return record
+
+
+def test_a_rule_fires_and_arms_its_own_next_occurrence(tmp_path):
+    store = _store(tmp_path)
+    _daily(store, due_at=datetime(2026, 12, 20, 5, 0, tzinfo=UTC))  # 07:00 Cairo
+    deliveries = _Deliveries()
+
+    fired = engine_mod.ReminderEngine(root=tmp_path, deliver_fn=deliveries, now_fn=lambda: NOW).tick()
+
+    assert len(deliveries.sent) == 1
+    saved = store.load()["reminders"][0]
+    assert saved["status"] == store_mod.PENDING  # still alive, waiting for tomorrow
+    assert saved["local_due"].startswith("2026-12-21T07:00")
+    assert fired[0]["next_due"] == saved["due_at"]
+
+
+def test_a_long_outage_on_a_daily_rule_is_one_catch_up_not_a_burst(tmp_path):
+    store = _store(tmp_path)
+    _daily(store, due_at=datetime(2026, 12, 10, 5, 0, tzinfo=UTC))  # ten days of missed mornings
+    deliveries = _Deliveries()
+
+    engine_mod.ReminderEngine(root=tmp_path, deliver_fn=deliveries, now_fn=lambda: NOW).tick()
+
+    assert len(deliveries.sent) == 1
+    assert "كان المفروض 07:00" in deliveries.sent[0][1]
+    assert store.load()["reminders"][0]["local_due"].startswith("2026-12-21T07:00")

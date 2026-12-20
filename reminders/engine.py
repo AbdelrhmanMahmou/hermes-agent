@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 
 from reminders import prayer as prayer_plan
+from reminders import schedule as schedule_mod
 from reminders import store as store_mod
 from reminders.delivery import deliver
 
@@ -45,10 +46,27 @@ def speaks_arabic(record: dict[str, Any]) -> bool:
 
 
 def late_notice(record: dict[str, Any], seconds_late: float) -> str:
-    """The opening that says a reminder is late, in its own language and at a readable size."""
+    """The opening that says a reminder is late - when it was due, and by how much.
+
+    "كان المفروض 09:00" is the honest part: after an outage the speaker needs to know the moment it
+    was for, not only that it is late, or a 3am reminder read at noon looks like a 3am reminder.
+    """
+    due = _due_clock(record)
+    size_ar = _duration(seconds_late, "دقيقة", "ساعة", "يوم")
+    size_en = _duration(seconds_late, "min", "hour", "day")
     if speaks_arabic(record):
-        return f"⏰ (متأخر {_duration(seconds_late, 'دقيقة', 'ساعة', 'يوم')}) "
-    return f"⏰ (late by {_duration(seconds_late, 'min', 'hour', 'day')}) "
+        return f"⏰ (كان المفروض {due}، متأخر {size_ar}) " if due else f"⏰ (متأخر {size_ar}) "
+    return f"⏰ (was due {due}, late by {size_en}) " if due else f"⏰ (late by {size_en}) "
+
+
+def _due_clock(record: dict[str, Any]) -> str:
+    """The local wall clock this reminder was due at, as the speaker would read it."""
+    for key in ("local_due", "due_at"):
+        try:
+            return datetime.fromisoformat(str(record.get(key))).strftime("%H:%M")
+        except (TypeError, ValueError):
+            continue
+    return ""
 
 
 def _duration(seconds: float, minute: str, hour: str, day: str) -> str:
@@ -122,6 +140,10 @@ class ReminderEngine:
         if delivered:
             record["status"] = store_mod.FIRED
             record["fired_at"] = now.isoformat()
+            if schedule_mod.advance(record, now):
+                # A rule, not a chain: the next occurrence is derived from the rule, so a long
+                # outage produces one catch-up message and then the schedule continues unbroken.
+                outcome["next_due"] = record["due_at"]
         else:
             record["last_error"] = error
             if record["attempts"] >= MAX_ATTEMPTS:
