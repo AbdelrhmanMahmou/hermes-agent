@@ -21,6 +21,7 @@ UTILITY_TOOLSETS: tuple[str, ...] = (
     "prayer",         # their own city's times, computed locally
     "cronjob",        # their own scheduled tasks, scoped to their chat
     "reminder",       # their own timers and prayer nudges, in their own space
+    "free_games",     # public store feeds; the daily setting is their own
     "todo",           # their own list
     "search",         # the open web
     "web",            # search and page extraction

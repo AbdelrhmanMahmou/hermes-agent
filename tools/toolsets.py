@@ -46,6 +46,7 @@ _HERMES_CORE_TOOLS = [
     "execute_code", "delegate_task",
     "cronjob_manage",
     "reminder",
+    "free_games",
     "kanban_show", "kanban_list",
     "kanban_complete", "kanban_block", "kanban_request_review",
     "kanban_request_changes",
@@ -141,6 +142,11 @@ TOOLSETS = {
         "One-shot reminders and prayer-time reminders for the person in the conversation, "
         "fired in their own time zone",
         ["reminder"],
+    ),
+    "free_games": _ts(
+        "Games that are free to keep right now across the stores, with the claim page and the "
+        "last day of each offer, and the daily list",
+        ["free_games"],
     ),
     "file": _ts(
         "File manipulation tools: read, write, patch (with fuzzy matching), and "

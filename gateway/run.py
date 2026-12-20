@@ -4131,19 +4131,6 @@ def _drain_restart_safe_cron_deliveries(adapters, loop, runner=None) -> None:
             cron_scheduler.drain_delivery_queue(profile_adapters, loop)
 
 
-def _housekeeping_reminders() -> None:
-    """Fire every speaker's due reminders from their own store, once a housekeeping tick.
-
-    A reminder that came due while the gateway was down fires on the first tick after it returns,
-    marked late; the engine owns that decision, so this only keeps the failure inside the chore.
-    """
-    try:
-        from reminders.engine import tick as reminder_tick
-        reminder_tick()
-    except Exception:
-        logger.warning("Reminder tick failed", exc_info=True)
-
-
 def _start_gateway_housekeeping(
     stop_event: threading.Event, adapters=None, loop=None, interval: int = 60, cron_provider=None, runner=None,
     cron_thread=None,
@@ -4157,6 +4144,7 @@ def _start_gateway_housekeeping(
         housekeeping_media_caches, housekeeping_paste_sweep, housekeeping_settled_results,
         housekeeping_scratch_prune, maybe_post_auto_prune_prompt, tend_reserve)
     from gateway.run_housekeeping_memory import consolidate_memory_files
+    from gateway.run_housekeeping_speaker import housekeeping_free_games, housekeeping_reminders
     from hermes_cli.plugins_idle_tasks import IdleTaskFence
     chores: list[tuple[int, str, Any]] = [
         # First every tick: re-stamp ``updated_at`` in gateway_state.json so it is a real heartbeat.
@@ -4165,8 +4153,9 @@ def _start_gateway_housekeeping(
         # wedged chore stops the NEXT stamp instead of a slow one delaying this tick's.
         (1, "Runtime heartbeat", _write_runtime_status_quiet),
         # Every tick, in every speaker's own space: a timer or prayer nudge that came due while
-        # the gateway was off is delivered on the first tick after it returns (reminders/engine.py).
-        (1, "Reminder tick", _housekeeping_reminders)]
+        # the gateway was off is delivered on the first tick after it returns (reminders/engine.py),
+        # and a morning free-games list whose hour has come is built from the feeds at that moment.
+        (1, "Reminder tick", housekeeping_reminders), (1, "Free games digest", housekeeping_free_games)]
     if adapters is not None or runner is not None:
         # Restart-safe cron workers run outside the gateway cgroup and queue their final send for
         # whichever gateway is live; drained here (not the scheduler tick) so external providers get it too.

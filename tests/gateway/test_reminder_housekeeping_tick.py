@@ -2,6 +2,7 @@
 
 import reminders.engine as reminder_engine
 import gateway.run as gateway_run
+from gateway.run_housekeeping_speaker import housekeeping_reminders
 
 
 class _OneTickStopEvent:
@@ -31,4 +32,4 @@ def test_a_failing_tick_is_logged_and_does_not_escape(monkeypatch):
 
     monkeypatch.setattr(reminder_engine, "tick", boom)
 
-    gateway_run._housekeeping_reminders()  # must not raise: the next tick retries
+    housekeeping_reminders()  # must not raise: the next tick retries
