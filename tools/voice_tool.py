@@ -140,7 +140,14 @@ def voice_tool(action: str, voice: str = "", text: str = "", speed: Optional[flo
             }, ensure_ascii=False)
         if speed:
             args["speed"] = float(speed)
-        spoken = json.loads(text_to_speech_tool(voice_id=voice, **args))
+        try:
+            raw = text_to_speech_tool(voice_id=voice, **args)
+        except Exception as exc:  # the engine raising is a refusal to speak, not a crash of ours
+            return tool_error(f"الصوت «{voice}» مردّش صوت: {exc}")
+        try:
+            spoken = json.loads(raw)
+        except (TypeError, ValueError):
+            return tool_error(f"مخرجات محرّك الصوت مش مفهومة: {str(raw)[:200]}")
         if not spoken.get("success"):
             return tool_error(str(spoken.get("error") or "الصوت مشتغلش."))
         return json.dumps({"success": True, "voice": voice, **{

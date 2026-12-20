@@ -56,3 +56,16 @@ def test_current_reports_the_engine_and_the_command_voices(monkeypatch):
     result = json.loads(tool.voice_tool("current"))
     assert result["engine"] == "masry"
     assert result["command_voices"] == ["masry"]
+
+
+def test_an_engine_that_refuses_to_speak_is_reported_not_raised(monkeypatch):
+    monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
+    monkeypatch.setattr(tool, "command_voices", lambda: {})
+    monkeypatch.setattr("tools.tts_tool._load_tts_config", lambda: {})
+
+    def boom(**kwargs):
+        raise RuntimeError("NoAudioReceived")
+
+    monkeypatch.setattr("tools.tts_tool.text_to_speech_tool", boom)
+    result = tool.voice_tool("audition", voice="ar-EG-ShakirNeural", text="أهلاً")
+    assert "مردّش صوت" in result and "NoAudioReceived" in result
