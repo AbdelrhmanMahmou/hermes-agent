@@ -457,6 +457,7 @@ from gateway.platforms.base_exec_approval import (
 from gateway.platforms.base_streaming_tts import (
     AudioFormat, StreamingTTSHandle, streaming_tts_should_skip_whole_file, streaming_tts_turn_key)
 from agent.secret_scope import is_multiplex_active
+from gateway.platforms import media_delivery
 from gateway.platforms.event import MessageEvent, MessageType, ProcessingOutcome, TextBatchKey, shared_sender_suffix, text_batch_slot
 from gateway.warning_notifications import diagnostic_wake_muted
 from hermes_cli.observability.shared_metrics_gateway import records_delivery, stop_reply_clock
@@ -4020,54 +4021,11 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         self, event: MessageEvent, media_files: list, local_files: list, *,
         force_document_attachments: bool, human_delay: float, metadata: dict[str, Any],
         record_delivery: Callable) -> None:
-        """Deliver MEDIA-tag files and detected local files by type: images batched via
-        ``send_multiple_images`` unless ``[[as_document]]``; otherwise audio → send_voice (MEDIA
-        tags only, never bare local files), video → send_video, else send_document. Every failure is
-        reported. Each send feeds ``record_delivery`` so media-only turns report SUCCESS."""
-        from urllib.parse import quote as _quote
-
-        def _as_image(path: str) -> bool:
-            return Path(path).suffix.lower() in _IMAGE_EXTS and not force_document_attachments
-        _image_paths = [p for p, is_voice in media_files if not is_voice and _as_image(p)]
-        _image_paths += [p for p in local_files if _as_image(p)]
-        if _image_paths:
-            await self._send_image_batch(
-                event, [(f"file://{_quote(p)}", "") for p in _image_paths], metadata, human_delay,
-                record_delivery)
-        chat_id = event.source.chat_id
-
-        async def _send_one(path: str, *, is_voice: bool, media_tag: bool) -> SendResult:
-            """MEDIA tags may route to send_voice (bare files never); an adapter's own failure notice is not repeated."""
-            ext = Path(path).suffix.lower()
-            if media_tag and should_send_media_as_audio(self.platform, ext, is_voice=is_voice):
-                result = await self.send_voice(chat_id=chat_id, audio_path=path, metadata=metadata, is_voice=is_voice)
-            elif ext in _VIDEO_EXTS:
-                if media_tag:
-                    logger.info("[%s] Sending video attachment (%s) to %s", self.name, ext, chat_id)
-                result = await self.send_video(chat_id=chat_id, video_path=path, metadata=metadata)
-            else:
-                result = await self.send_document(chat_id=chat_id, file_path=path, metadata=metadata)
-            if not result.success:
-                logger.warning("[%s] Failed to send %s (%s): %s", self.name,
-                               "media" if media_tag else "local file", ext, result.error)
-                if not (isinstance(result.raw_response, dict) and result.raw_response.get("failure_notice_sent")):
-                    await self._notify_media_delivery_failure(chat_id, path, is_voice=is_voice, metadata=metadata)
-            return result
-        queue = [(p, v, True) for p, v in media_files if v or not _as_image(p)]
-        if queue:
-            logger.info("[%s] Delivering %d non-image MEDIA attachment(s)", self.name, len(queue))
-        queue += [(p, False, False) for p in local_files if not _as_image(p)]
-        for path, is_voice, media_tag in queue:
-            if human_delay > 0:
-                await asyncio.sleep(human_delay)
-            try:
-                record_delivery(await _send_one(path, is_voice=is_voice, media_tag=media_tag))
-            except Exception as err:
-                record_delivery(SendResult(success=False, error=str(err)))
-                if media_tag:
-                    logger.warning("[%s] Error sending media: %s", self.name, err)
-                else:
-                    logger.error("[%s] Error sending local file %s: %s", self.name, path, err)
+        """Deliver the turn's files; see ``gateway/platforms/media_delivery.py``."""
+        await media_delivery.deliver_media_attachments(
+            self, event, media_files, local_files,
+            force_document_attachments=force_document_attachments, human_delay=human_delay,
+            metadata=metadata, record_delivery=record_delivery)
 
     async def _send_image_batch(
         self, event: MessageEvent, images: list, metadata: dict[str, Any], human_delay: float,
