@@ -21,9 +21,11 @@ OWNER, ALLOWED, GUEST, BLOCKED = "owner", "allowed", "guest", "blocked"
 # What each role may reach. The owner is listed explicitly - never "everything because nothing
 # filtered it". A blocked identity keeps its files and loses every read.
 ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
-    OWNER: frozenset({"memory", "project", "downloads", "voice", "todos"}),
-    ALLOWED: frozenset({"memory", "downloads", "voice", "todos"}),
-    GUEST: frozenset({"voice"}),
+    OWNER: frozenset({"memory", "project", "downloads", "voice", "todos", "utility"}),
+    ALLOWED: frozenset({"memory", "downloads", "voice", "todos", "utility"}),
+    # A guest is someone he admitted and gave the shared utility tier only: reminders, timers,
+    # their own list, their own voice. Never his records.
+    GUEST: frozenset({"voice", "utility"}),
     BLOCKED: frozenset(),
 }
 
@@ -78,13 +80,15 @@ def resolve_identity(source, *, owner_ids: Iterable[str] = (), allowed_ids: Iter
         return Identity(platform, user_id, ALLOWED)
     if getattr(source, "role_authorized", False) and user_id:
         return Identity(platform, user_id, ALLOWED)
-    return Identity(platform, user_id or "unknown", GUEST)
+    # Default deny: someone new is blocked until he grants access. Nothing in the message can
+    # change this - the platform's own sender id is the only input.
+    return Identity(platform, user_id or "unknown", BLOCKED)
 
 
 class UserScope:
     """One identity's own space: created once, never wiped, addressed without a scan."""
 
-    KINDS = ("memory", "project", "downloads", "voice", "todos")
+    KINDS = ("memory", "project", "downloads", "voice", "todos", "utility")
 
     def __init__(self, identity: Identity, base: Optional[Path] = None):
         self.identity = identity

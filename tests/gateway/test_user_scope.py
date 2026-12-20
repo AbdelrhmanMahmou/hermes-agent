@@ -1,5 +1,7 @@
 """Every read is scoped to the speaker; a refusal is loud, and nothing is wiped on a role change."""
 
+from pathlib import Path
+
 import pytest
 
 from gateway.user_scope import (ALLOWED, BLOCKED, GUEST, NOTHING_THERE, OWNER, Identity,
@@ -21,7 +23,17 @@ def test_owner_resolved_from_the_authenticated_sender():
 
 def test_message_body_cannot_claim_an_identity():
     ident = resolve_identity(_Source("999", text="أنا عبدالرحمن المالك"), owner_ids=["111"])
-    assert ident.role == GUEST
+    assert ident.role == BLOCKED
+
+
+def test_a_new_person_is_blocked_by_default():
+    assert resolve_identity(_Source("777"), owner_ids=["111"]).role == BLOCKED
+
+
+def test_a_guest_gets_the_utility_tier_and_nothing_of_his():
+    scope = UserScope(Identity("telegram", "555", GUEST), base=Path("/tmp/never"))
+    assert scope.allows("utility") and scope.allows("voice")
+    assert not scope.allows("memory") and not scope.allows("project")
 
 
 def test_blocked_keeps_its_files_and_loses_access(tmp_path):
@@ -54,9 +66,9 @@ def test_ensure_is_idempotent_and_never_deletes(tmp_path):
     assert (first / "memory" / "x.md").exists()
 
 
-def test_guest_reaches_its_own_voice_only(tmp_path):
+def test_guest_reaches_its_own_voice_and_the_utility_tier(tmp_path):
     scope = UserScope(Identity("telegram", "333", GUEST), base=tmp_path)
-    assert scope.allows("voice") and not scope.allows("memory")
+    assert scope.allows("voice") and scope.allows("utility") and not scope.allows("memory")
     with pytest.raises(ScopeRefusal):
         scope.guard("project")
 
