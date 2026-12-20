@@ -975,6 +975,14 @@ class GatewayTurnPrepareMixin:
         if _aware is not None and _aware.note:
             turn_sidecar_notes.append(_aware.note)
 
+        # Which rule owns this change, read before any code is written. The router is deterministic
+        # (no model call): the note carries the owning skill's brief and the check that will judge
+        # the change, so the turn reads the rule instead of deriving architecture from scratch.
+        from gateway.architecture_turn import route_turn
+        _arch_note = await route_turn(event)
+        if _arch_note:
+            turn_sidecar_notes.append(_arch_note)
+
         # Auto-analyze user images so the model gets a description plus the local path.
         message_text = await self._prepare_profile_scoped_inbound_message_text(
             event=event, source=source, history=history, session_key=session_key,
