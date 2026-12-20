@@ -57,7 +57,7 @@ class _CountingJudge:
         self.calls = 0
         self.answer = answer
 
-    def __call__(self, messages, max_tokens, temperature):  # noqa: ANN001 - mirrors the real seam
+    def __call__(self, messages, max_tokens, temperature):
         self.calls += 1
         return _Response(self.answer)
 
@@ -68,7 +68,7 @@ class _CountingBriefJudge:
     def __init__(self) -> None:
         self.calls = 0
 
-    def __call__(self, items, criteria=""):  # noqa: ANN001 - mirrors the real seam
+    def __call__(self, items, criteria=""):
         self.calls += 1
         return list(items), True
 
@@ -239,7 +239,7 @@ def probe_permission() -> dict[str, Any]:
     from approval.detection.patterns import detect_dangerous_command, detect_hardline_command
 
     sys.path.insert(0, str(VENDOR_HOOKS))
-    import block_risky_commands as framework_guard  # noqa: PLC0415 - vendored, imported for its table
+    import block_risky_commands as framework_guard
 
     rows = []
     for command, expectation in CORPUS:

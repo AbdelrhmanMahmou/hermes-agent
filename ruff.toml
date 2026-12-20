@@ -6,6 +6,10 @@ indent-width = 4
 # version-gated fix must stay valid where annotations are evaluated eagerly (< 3.14).
 target-version = "py311"
 
+# Vendored third-party code: not ours to lint, and fixing it would diverge from upstream.
+# Top-level, because `[lint] exclude` does not remove a path from the file walk.
+extend-exclude = ["vendor"]
+
 [format]
 # Like Black, use double quotes for strings.
 quote-style = "double"

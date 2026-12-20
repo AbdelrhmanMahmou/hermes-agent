@@ -120,7 +120,7 @@ def test_a_voiceover_from_a_command_tts_provider_reaches_the_video(monkeypatch, 
     """
     import sys
 
-    import tools.tts_tool as tts_tool
+    from tools import tts_tool
 
     script = _tone_writer(tmp_path)
     config = {"provider": "local",

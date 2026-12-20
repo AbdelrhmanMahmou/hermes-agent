@@ -9,7 +9,7 @@ import pytest
 
 pytest.importorskip("telegram")
 
-from plugins.platforms.telegram.adapter import TelegramAdapter  # noqa: E402
+from plugins.platforms.telegram.adapter import TelegramAdapter
 
 MENU = [
     {"n": 1, "kind": "audio", "label": "صوت بس (mp3)", "size_text": "الحجم بيتحدد وقت التحميل"},

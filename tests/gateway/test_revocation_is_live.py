@@ -73,7 +73,7 @@ def test_revoking_a_tool_removes_it_from_the_next_turn(notes_root, store):
     toolsets, _ = toolsets_for_turn(GUEST, ["hermes-telegram"], None,
                                     granted_tools=granted_tools_for(store, VIEWER))
     from tools import schemas
-    names = lambda ts: {(t.get("function") or {}).get("name") for t in  # noqa: E731
+    names = lambda ts: {(t.get("function") or {}).get("name") for t in
                         schemas.get_tool_definitions(enabled_toolsets=ts, quiet_mode=True)}
     assert "read_file" in names(toolsets)
     _share(store, notes_root, "tool read_file private")

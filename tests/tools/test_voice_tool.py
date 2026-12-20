@@ -20,8 +20,8 @@ def test_the_tool_is_registered():
 
 def test_list_shows_only_installed_arabic_voices(monkeypatch):
     monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
-    monkeypatch.setattr(tool, "piper_voices", lambda: {})
-    monkeypatch.setattr(tool, "command_voices", lambda: {})
+    monkeypatch.setattr(tool, "piper_voices", dict)
+    monkeypatch.setattr(tool, "command_voices", dict)
     monkeypatch.setattr("tools.tts_tool._load_tts_config", lambda: {"provider": "edge"})
     result = json.loads(tool.voice_tool("list"))
     assert result["arabic_voices"] == ["ar-EG-ShakirNeural", "ar-EG-SalmaNeural"]
@@ -29,8 +29,8 @@ def test_list_shows_only_installed_arabic_voices(monkeypatch):
 
 def test_a_voice_that_is_not_installed_is_refused_with_the_near_ones(monkeypatch):
     monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
-    monkeypatch.setattr(tool, "command_voices", lambda: {})
-    monkeypatch.setattr("tools.tts_tool._load_tts_config", lambda: {})
+    monkeypatch.setattr(tool, "command_voices", dict)
+    monkeypatch.setattr("tools.tts_tool._load_tts_config", dict)
     result = tool.voice_tool("use", voice="ar-EG-MohamedNeural", text="أهلاً")
     assert "مش متنصّب" in result
     assert "ar-EG-ShakirNeural" in result
@@ -38,20 +38,20 @@ def test_a_voice_that_is_not_installed_is_refused_with_the_near_ones(monkeypatch
 
 def test_set_refuses_a_voice_that_is_not_installed(monkeypatch):
     monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
-    monkeypatch.setattr(tool, "command_voices", lambda: {})
-    monkeypatch.setattr("tools.tts_tool._load_tts_config", lambda: {})
+    monkeypatch.setattr(tool, "command_voices", dict)
+    monkeypatch.setattr("tools.tts_tool._load_tts_config", dict)
     assert "مش متنصّب" in tool.voice_tool("set", voice="ar-XX-NopeNeural")
 
 
 def test_audition_needs_text(monkeypatch):
     monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
-    monkeypatch.setattr(tool, "command_voices", lambda: {})
-    monkeypatch.setattr("tools.tts_tool._load_tts_config", lambda: {})
+    monkeypatch.setattr(tool, "command_voices", dict)
+    monkeypatch.setattr("tools.tts_tool._load_tts_config", dict)
     assert "الجملة" in tool.voice_tool("audition", voice="ar-EG-ShakirNeural")
 
 
 def test_current_reports_the_engine_and_the_command_voices(monkeypatch):
-    monkeypatch.setattr(tool, "piper_voices", lambda: {})
+    monkeypatch.setattr(tool, "piper_voices", dict)
     monkeypatch.setattr(tool, "command_voices", lambda: {"masry": "edge-tts ..."})
     monkeypatch.setattr("tools.tts_tool._load_tts_config",
                         lambda: {"provider": "masry", "edge": {"voice": "ar-EG-ShakirNeural"}})
@@ -62,9 +62,9 @@ def test_current_reports_the_engine_and_the_command_voices(monkeypatch):
 
 def test_an_engine_that_refuses_to_speak_is_reported_not_raised(monkeypatch):
     monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
-    monkeypatch.setattr(tool, "piper_voices", lambda: {})
-    monkeypatch.setattr(tool, "command_voices", lambda: {})
-    monkeypatch.setattr("tools.tts_tool._load_tts_config", lambda: {})
+    monkeypatch.setattr(tool, "piper_voices", dict)
+    monkeypatch.setattr(tool, "command_voices", dict)
+    monkeypatch.setattr("tools.tts_tool._load_tts_config", dict)
 
     def boom(**kwargs):
         raise RuntimeError("NoAudioReceived")
@@ -84,8 +84,8 @@ def test_a_scenario_voice_is_read_back_from_the_config(monkeypatch):
 def test_set_writes_a_scenario_not_the_global_default(monkeypatch):
     saved = {}
     monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
-    monkeypatch.setattr(tool, "command_voices", lambda: {})
-    monkeypatch.setattr("tools.tts_tool._load_tts_config", lambda: {})
+    monkeypatch.setattr(tool, "command_voices", dict)
+    monkeypatch.setattr("tools.tts_tool._load_tts_config", dict)
     monkeypatch.setattr("hermes_cli.config.load_config", lambda: {"tts": {}})
     monkeypatch.setattr("hermes_cli.config.save_config",
                         lambda config, **kw: saved.update(config) or None)
@@ -100,9 +100,9 @@ def test_the_fallback_is_named_in_the_result(monkeypatch, tmp_path):
     model = tmp_path / "ar_JO-kareem-medium.onnx"
     model.write_bytes(b"not a real model")
     monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
-    monkeypatch.setattr(tool, "command_voices", lambda: {})
+    monkeypatch.setattr(tool, "command_voices", dict)
     monkeypatch.setattr(tool, "piper_voices", lambda: {"ar_JO-kareem-medium": str(model)})
-    monkeypatch.setattr("tools.tts_tool._load_tts_config", lambda: {})
+    monkeypatch.setattr("tools.tts_tool._load_tts_config", dict)
 
     def failing(**kwargs):
         raise RuntimeError("NoAudioReceived")
@@ -120,9 +120,9 @@ def test_the_fallback_is_named_in_the_result(monkeypatch, tmp_path):
 
 def test_no_fallback_and_no_voice_is_a_plain_refusal(monkeypatch):
     monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
-    monkeypatch.setattr(tool, "command_voices", lambda: {})
-    monkeypatch.setattr(tool, "piper_voices", lambda: {})
-    monkeypatch.setattr("tools.tts_tool._load_tts_config", lambda: {})
+    monkeypatch.setattr(tool, "command_voices", dict)
+    monkeypatch.setattr(tool, "piper_voices", dict)
+    monkeypatch.setattr("tools.tts_tool._load_tts_config", dict)
     monkeypatch.setattr("tools.tts_tool.text_to_speech_tool",
                         lambda **kw: (_ for _ in ()).throw(RuntimeError("down")))
     result = tool.voice_tool("audition", voice="ar-EG-ShakirNeural", text="أهلاً")
@@ -132,9 +132,9 @@ def test_no_fallback_and_no_voice_is_a_plain_refusal(monkeypatch):
 
 def test_a_silent_file_from_the_primary_engine_is_not_success(monkeypatch, tmp_path):
     monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
-    monkeypatch.setattr(tool, "command_voices", lambda: {})
-    monkeypatch.setattr(tool, "piper_voices", lambda: {})
-    monkeypatch.setattr("tools.tts_tool._load_tts_config", lambda: {})
+    monkeypatch.setattr(tool, "command_voices", dict)
+    monkeypatch.setattr(tool, "piper_voices", dict)
+    monkeypatch.setattr("tools.tts_tool._load_tts_config", dict)
     silent = tmp_path / "silent.wav"
     silent.write_bytes(b"x")
     monkeypatch.setattr("tools.tts_tool.text_to_speech_tool",
@@ -146,14 +146,14 @@ def test_a_silent_file_from_the_primary_engine_is_not_success(monkeypatch, tmp_p
 
 def test_search_finds_an_egyptian_voice_by_the_arabic_word(monkeypatch):
     monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
-    monkeypatch.setattr(tool, "piper_voices", lambda: {})
+    monkeypatch.setattr(tool, "piper_voices", dict)
     result = json.loads(tool.voice_tool("search", query="مصري"))
     assert result["installed_matches"] == ["ar-EG-ShakirNeural", "ar-EG-SalmaNeural"]
 
 
 def test_search_with_nothing_matching_says_so_instead_of_inventing(monkeypatch):
     monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
-    monkeypatch.setattr(tool, "piper_voices", lambda: {})
+    monkeypatch.setattr(tool, "piper_voices", dict)
     assert "مش هخترع" in tool.voice_tool("search", query="klingon")
 
 
@@ -163,9 +163,9 @@ def test_set_with_preview_speaks_first_and_saves_nothing(monkeypatch, tmp_path):
     sample = tmp_path / "sample.wav"
     sample.write_bytes(b"x")
     monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
-    monkeypatch.setattr(tool, "piper_voices", lambda: {})
+    monkeypatch.setattr(tool, "piper_voices", dict)
     monkeypatch.setattr(tool, "audio_is_audible", lambda path: True)
-    monkeypatch.setattr("tools.tts_tool._load_tts_config", lambda: {})
+    monkeypatch.setattr("tools.tts_tool._load_tts_config", dict)
     monkeypatch.setattr("tools.tts_tool.text_to_speech_tool",
                         lambda **kw: json.dumps({"success": True, "file_path": str(sample),
                                                  "provider": "edge"}))
@@ -181,8 +181,8 @@ def test_set_with_preview_speaks_first_and_saves_nothing(monkeypatch, tmp_path):
 def test_a_default_voice_that_is_no_longer_installed_is_flagged(monkeypatch):
     """A default that disappeared fails exactly when he needs it; say so before it does."""
     monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
-    monkeypatch.setattr(tool, "piper_voices", lambda: {})
-    monkeypatch.setattr(tool, "command_voices", lambda: {})
+    monkeypatch.setattr(tool, "piper_voices", dict)
+    monkeypatch.setattr(tool, "command_voices", dict)
     monkeypatch.setattr("tools.tts_tool._load_tts_config",
                         lambda: {"edge": {"voice": "ar-EG-GoneNeural"}})
     result = json.loads(tool.voice_tool("current"))
@@ -192,8 +192,8 @@ def test_a_default_voice_that_is_no_longer_installed_is_flagged(monkeypatch):
 
 def test_an_installed_default_is_not_flagged(monkeypatch):
     monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
-    monkeypatch.setattr(tool, "piper_voices", lambda: {})
-    monkeypatch.setattr(tool, "command_voices", lambda: {})
+    monkeypatch.setattr(tool, "piper_voices", dict)
+    monkeypatch.setattr(tool, "command_voices", dict)
     monkeypatch.setattr("tools.tts_tool._load_tts_config",
                         lambda: {"edge": {"voice": "ar-EG-ShakirNeural"}})
     result = json.loads(tool.voice_tool("current"))
