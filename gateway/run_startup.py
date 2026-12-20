@@ -1703,6 +1703,7 @@ class GatewayStartupMixin:
             from gateway.owner_bootstrap import no_owner_warning
             warning = no_owner_warning(self._load_gateway_config() if hasattr(self, "_load_gateway_config") else None)
         except Exception:
+            logger.debug("run_startup.GatewayStartupMixin._start_warn_when_no_owner swallowed an exception", exc_info=True)
             return
         if warning:
             logger.warning(warning)
