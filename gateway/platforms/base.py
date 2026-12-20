@@ -24,6 +24,7 @@ from gateway.platforms.base_log_safety import _log_safe_path, describe_proxy_err
 from gateway.platforms.base_image_sniff import _looks_like_image
 from gateway.platforms.base_media_flags import pad_inline_flags
 from gateway.platforms.reply_context import assemble as assemble_reply_context
+from gateway.pending_menu import take_pending
 from gateway.sharing import SharingStore
 from gateway.user_scope import UserScope, resolve_identity
 from gateway.platforms.voice_intent import copyable_part, decide_reply_register
@@ -4372,6 +4373,19 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
                 text_content, media_files = extracted.text_content, extracted.media_files
                 # Final content gets notify=True; typing metadata stays unmarked (thread-strict).
                 _final_thread_metadata = _mark_notify_metadata(_thread_metadata)
+                # A tool left a menu this turn: ask with a poll and let the tap answer the turn,
+                # instead of printing the same list as text and waiting for a typed number.
+                _pending_menu = take_pending(session_key)
+                if _pending_menu and hasattr(self, "send_download_poll"):
+                    async def _on_menu_choice(number, label, _source=event.source):
+                        await self.handle_message(MessageEvent(
+                            text=str(number), message_type=MessageType.TEXT, source=_source))
+                        return ""
+                    _poll_result = await self.send_download_poll(
+                        event.source.chat_id, _pending_menu, session_key, _on_menu_choice,
+                        _final_thread_metadata)
+                    if getattr(_poll_result, "success", False):
+                        text_content = ""
                 _tts_paths, _tts_requested_path = [], None
                 if await self._wants_auto_tts(
                         event, session_key, interrupt_event, text_content, media_files):

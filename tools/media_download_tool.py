@@ -413,6 +413,13 @@ def media_download_tool(url: str = "", request: str = "", choice: Optional[int] 
         record_download(target, link, result)
         return json.dumps(result, ensure_ascii=False)
     _remember_menu(target, link, menu)
+    try:  # leave the menu where the reply path can turn it into a poll
+        import os
+
+        from gateway.pending_menu import set_pending
+        set_pending(os.environ.get("HERMES_SESSION_KEY") or os.environ.get("HERMES_SESSION_CHAT_ID"), menu)
+    except Exception:
+        pass
     return json.dumps({
         "success": True, "needs_choice": True, "url": link,
         "title": info.get("title") or "", "duration_seconds": info.get("duration"),
