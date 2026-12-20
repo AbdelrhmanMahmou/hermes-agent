@@ -130,3 +130,12 @@ decides it. `c24a277f`
 reminder, 0 on a briefing, 0 on a permission question, 1 of 3 calls on a code change (tokens up,
 because the repository's own search answers 1 of 8 topics and the framework answers 8 of 8).
 `docs/wa-cost.md`. `cde24b73`
+
+**A finding in, a green gate out.** The loop takes what the lane already flagged, routes it to the
+skill the framework names, applies the rewrite that rule prescribes, re-runs the check and the gate,
+and ends in one of three states - green, escalated with the check's own output, or refused because
+the finding does not say enough. No model call in any step. `0afe904b`
+
+**The first finding the loop closed.** `gateway/memory_inbox.py:103` BLE001: the handler logged the
+message instead of the traceback. The loop routed it to `error-handling-design`, applied the
+rewrite, and the lane, the skill's own check and the gate all passed. `595f9c96`
