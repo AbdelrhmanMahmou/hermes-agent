@@ -176,3 +176,26 @@ def test_set_with_preview_speaks_first_and_saves_nothing(monkeypatch, tmp_path):
     assert result["pending"] == {"voice": "ar-EG-SalmaNeural", "scope": "narration"}
     assert result["preview"]["success"] is True
     assert saved == {}          # nothing was written
+
+
+def test_a_default_voice_that_is_no_longer_installed_is_flagged(monkeypatch):
+    """A default that disappeared fails exactly when he needs it; say so before it does."""
+    monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
+    monkeypatch.setattr(tool, "piper_voices", lambda: {})
+    monkeypatch.setattr(tool, "command_voices", lambda: {})
+    monkeypatch.setattr("tools.tts_tool._load_tts_config",
+                        lambda: {"edge": {"voice": "ar-EG-GoneNeural"}})
+    result = json.loads(tool.voice_tool("current"))
+    assert result["default_installed"] is False
+    assert "مش متنصّب" in result["warning"]
+
+
+def test_an_installed_default_is_not_flagged(monkeypatch):
+    monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
+    monkeypatch.setattr(tool, "piper_voices", lambda: {})
+    monkeypatch.setattr(tool, "command_voices", lambda: {})
+    monkeypatch.setattr("tools.tts_tool._load_tts_config",
+                        lambda: {"edge": {"voice": "ar-EG-ShakirNeural"}})
+    result = json.loads(tool.voice_tool("current"))
+    assert result["default_installed"] is True
+    assert "warning" not in result

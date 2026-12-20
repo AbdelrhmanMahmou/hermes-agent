@@ -217,12 +217,24 @@ def voice_tool(action: str, voice: str = "", text: str = "", speed: Optional[flo
     action = (action or "list").strip().lower()
 
     if action == "current":
-        return json.dumps({
+        configured = (config.get("edge") or {}).get("voice")
+        installed = edge_voices()
+        payload: dict[str, Any] = {
             "engine": (config.get("provider") or "edge"),
-            "edge_voice": (config.get("edge") or {}).get("voice"),
+            "edge_voice": configured,
             "command_voices": sorted(command_voices()),
             "scenarios": scenario_voices(config),
-        }, ensure_ascii=False)
+            "local_fallback_voices": sorted(piper_voices()),
+        }
+        if configured and installed:
+            payload["default_installed"] = configured in installed
+            if configured not in installed:
+                # a default that no longer exists is worse than none: it fails at the moment
+                # he needs it, in the middle of a reply
+                payload["warning"] = (
+                    f"الصوت الافتراضي «{configured}» مش متنصّب على الجهاز ده — "
+                    "هيتحول للبديل المحلي وده هيبان في الرد.")
+        return json.dumps(payload, ensure_ascii=False)
 
     if action == "list":
         installed = edge_voices()
