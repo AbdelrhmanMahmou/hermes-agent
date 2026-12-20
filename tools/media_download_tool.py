@@ -157,6 +157,17 @@ def build_menu(info: dict[str, Any]) -> list[dict[str, Any]]:
         "ext": "mp3", "size": None, "size_text": "الحجم بيتحدد وقت التحميل",
         "selector": None, "audio_only": True,
     }]
+    if not by_height and formats:
+        # a source that reports no height at all (archive.org does this) still has a video;
+        # one honest entry beats an empty menu or an invented resolution
+        best = max(formats, key=lambda fmt: _size_of(fmt) or 0)
+        size = _size_of(best)
+        menu.append({
+            "n": len(menu) + 1, "kind": "video", "height": None,
+            "label": f"فيديو {best.get('ext') or 'mp4'} (أفضل جودة متاحة)",
+            "ext": best.get("ext") or "mp4", "size": size, "size_text": _human_size(size),
+            "selector": None, "audio_only": False,
+        })
     for height in sorted(by_height, reverse=True):
         fmt = by_height[height]
         size = _size_of(fmt)
@@ -319,8 +330,8 @@ def media_download_tool(url: str, request: str = "", choice: Optional[int] = Non
         return tool_error(str(exc))
     menu = build_menu(info)
     if len(menu) <= 2:
-        # audio plus one resolution is not a choice worth asking about
-        picked = menu[-1]
+        # audio plus one video option is not a choice worth asking about
+        picked = next((item for item in menu if item["kind"] == "video"), menu[-1])
         try:
             result = _download(link, selector=picked.get("selector"),
                                audio_only=bool(picked.get("audio_only")), target=target,

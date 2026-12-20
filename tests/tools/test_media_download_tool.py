@@ -132,3 +132,20 @@ def test_a_failure_says_the_real_reason(stderr, expected):
 
 def test_a_plain_failure_keeps_the_downloaders_own_words():
     assert "boom" in tool._refusal_reason("ERROR: boom")
+
+
+def test_a_source_with_no_reported_heights_still_offers_one_video():
+    info = {"formats": [{"ext": "mp4", "vcodec": "avc1", "filesize": 10_000_000},
+                        {"ext": "m4a", "vcodec": "none"}]}
+    menu = tool.build_menu(info)
+    assert [item["kind"] for item in menu] == ["audio", "video"]
+    assert "أفضل جودة متاحة" in menu[1]["label"]
+
+
+def test_the_single_option_path_picks_the_video_not_the_audio(monkeypatch, tmp_path):
+    one = {"formats": [{"ext": "mp4", "vcodec": "avc1", "filesize": 10_000_000}]}
+    monkeypatch.setattr(tool, "probe", lambda url, **kw: one)
+    calls = {}
+    monkeypatch.setattr(tool, "_download", lambda link, **kw: calls.update(kw) or {"success": True})
+    tool.media_download_tool("https://x/y", output_dir=str(tmp_path))
+    assert calls["audio_only"] is False
