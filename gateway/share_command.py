@@ -197,5 +197,5 @@ def handle_share(arg: str, *, role: str, source, memory_root: Optional[Path],
     elif request.scope == GROUP:
         store.share_with_group(item_id, request.group, kind)
     else:
-        store.make_private(item_id, kind)
+        store.revoke(item_id, kind)
     return _describe(request, found, chat_id=chat_id)

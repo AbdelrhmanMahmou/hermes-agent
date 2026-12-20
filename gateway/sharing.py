@@ -118,6 +118,22 @@ class SharingStore:
     def make_private(self, item: str, kind: str = NOTE) -> ShareRule:
         return self._set(item, ShareRule(scope=PRIVATE, kind=kind, item=item), kind)
 
+    def revoke(self, item: str, kind: str = NOTE) -> bool:
+        """Take the grant back: the key is removed, so nothing is left to read.
+
+        Returns whether there was a grant to remove. The next read by the person it was shared
+        with finds nothing at all - the same words an empty result gives.
+        """
+        data = self._load()
+        removed = False
+        for key in (rule_key(kind, item), item if kind == NOTE else None):
+            if key and key in data:
+                data.pop(key)
+                removed = True
+        if removed:
+            self._save(data)
+        return removed
+
     def _set(self, item: str, rule: ShareRule, kind: str = NOTE) -> ShareRule:
         data = self._load()
         key = rule_key(kind, item)
