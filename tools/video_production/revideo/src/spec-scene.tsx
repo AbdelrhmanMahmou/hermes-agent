@@ -36,6 +36,34 @@ const PANEL_H = H * 0.36;
 const ART_Y = H * 0.12;
 const ART_W = W * 0.86;
 
+
+const FIGURE_INK = '#101418';
+
+/** A flat character: head, body, arms, eyes, legs. Primitives, so every part animates on its
+ *  own - it arrives, breathes, blinks, gestures at what is on screen, and leaves. */
+function characterAt(x: number, y: number) {
+  const root = createRef<Layout>();
+  const eyes = createRef<Layout>();
+  const armNear = createRef<Line>();
+  return {
+    root, eyes, armNear,
+    node: (
+      <Layout ref={root} x={x} y={y + 140} opacity={0}>
+        <Rect width={132} height={176} radius={44} fill={ACCENT} y={40} />
+        <Circle width={118} height={118} fill={ACCENT} y={-80} />
+        <Layout ref={eyes} y={-88}>
+          <Circle width={16} height={16} fill={FIGURE_INK} x={-26} />
+          <Circle width={16} height={16} fill={FIGURE_INK} x={26} />
+        </Layout>
+        <Line points={[[-56, 10], [-108, 66]]} stroke={ACCENT} lineWidth={22} lineCap={'round'} />
+        <Line ref={armNear} points={[[56, 10], [104, 60]]} stroke={ACCENT} lineWidth={22} lineCap={'round'} />
+        <Rect width={40} height={64} radius={18} fill={ACCENT} x={-32} y={170} />
+        <Rect width={40} height={64} radius={18} fill={ACCENT} x={32} y={170} />
+      </Layout>
+    ),
+  };
+}
+
 function sceneFor(entry: SceneSpec, index: number) {
   return makeScene2D(`scene-${index}`, function* (view) {
     const title = createRef<Txt>();
@@ -58,6 +86,8 @@ function sceneFor(entry: SceneSpec, index: number) {
     const pointerRef = createRef<Line>();
     const pointerHead = createRef<Line>();
     const seconds = Math.max(0.4, entry.seconds);
+    const side = index % 2 === 0 ? -W * 0.30 : W * 0.30;
+    const figure = characterAt(side, H * 0.30);
 
     view.add(
       <Layout>
@@ -163,6 +193,8 @@ function sceneFor(entry: SceneSpec, index: number) {
           </>
         ) : null}
 
+        {figure.node}
+
         {counter ? (
           <Txt
             ref={counterRef}
@@ -222,6 +254,16 @@ function sceneFor(entry: SceneSpec, index: number) {
         : []),
       // the text leaves before the scene does, so the next one arrives into a moving frame
       title().opacity(0, 0.3, easeInOutCubic).wait(seconds - 0.35),
+      // the character: arrives with an ease, breathes, blinks, gestures, leaves with the scene
+      figure.root().opacity(1, 0.5, easeOutCubic),
+      figure.root().y(H * 0.30, 0.7, easeOutCubic),
+      figure.root().scale(1.25, 0.6, easeOutCubic).to(1.31, seconds * 0.5, easeInOutCubic),
+      ...Array.from({ length: Math.max(1, Math.floor(seconds / 2.4)) }, (_, blinkIndex) => [
+        figure.eyes().scale.y(0.12, 0.06).wait(2.2 + blinkIndex * 2.4),
+        figure.eyes().scale.y(1, 0.08).wait(2.3 + blinkIndex * 2.4),
+      ]).flat(),
+      figure.armNear().rotation(-26, 0.6, easeOutCubic).wait(0.9),
+      figure.armNear().rotation(0, 0.7, easeInOutCubic).wait(1.7),
       waitFor(seconds),
     );
   });

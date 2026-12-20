@@ -98,6 +98,41 @@ def mux_audio(video: Path, audio: Path, out_path: Path) -> Path:
     return out_path
 
 
+def mix_audio(video: Path, voice: Path, out_path: Path, *, bed: Optional[Path] = None,
+              target_lufs: float = -14.0) -> Path:
+    """Picture + narration + a music bed ducked under it, then measured.
+
+    The bed is synthesised elsewhere (no licence question, nothing pulled off the internet).
+    Ducking is ffmpeg's sidechain compressor keyed on the voice, so the music steps back while
+    he speaks and comes back in the gaps. The finished file is measured twice: loudness for the
+    mix, volumedetect for the proof that there is sound at all.
+    """
+    if not shutil.which("ffmpeg"):
+        raise RuntimeError("ffmpeg is not on PATH: cannot mix the audio")
+    command = ["ffmpeg", "-y", "-v", "error", "-i", str(video), "-i", str(voice)]
+    if bed is not None:
+        command += ["-i", str(bed)]
+        graph = (
+            "[2:a]volume=0.9[bed];"
+            "[bed][1:a]sidechaincompress=threshold=0.02:ratio=8:attack=15:release=400[ducked];"
+            "[1:a][ducked]amix=inputs=2:duration=first:dropout_transition=0[mixed];"
+            f"[mixed]loudnorm=I={target_lufs}:TP=-1.5:LRA=11[aout]"
+        )
+    else:
+        graph = f"[1:a]loudnorm=I={target_lufs}:TP=-1.5:LRA=11[aout]"
+    command += ["-map", "0:v:0", "-filter_complex", graph, "-map", "[aout]",
+                "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(out_path)]
+    done = subprocess.run(command, capture_output=True, text=True, timeout=1800, check=False)
+    if done.returncode != 0 or not out_path.is_file():
+        tail = (done.stderr or "").strip().splitlines()[-5:]
+        raise RuntimeError("mixing the audio failed: " + " | ".join(tail))
+    levels = audio_level(out_path)
+    if levels.get("mean_volume", -91.0) < -50.0:
+        raise RuntimeError(
+            f"الصوت في الفايل صامت (mean_volume {levels.get('mean_volume')} dB) — الرندر مرفوض")
+    return out_path
+
+
 def spec_from_video_spec(spec, *, audio: Optional[str] = None) -> dict[str, Any]:
     """Our own spec, translated into the renderer's. Text and elements only; no invention."""
     return {
