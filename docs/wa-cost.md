@@ -86,10 +86,10 @@ once the way the bot works today. Run on this branch, 2026-12-20:
 
 | | model calls | tokens | own tests | defects the checks found |
 |---|---|---|---|---|
-| without the framework | 20 | 34,363 | pass | 3 (2 migration findings, 1 SQL injection) + the API's authorization surface never declared, so nothing could judge it |
+| without the framework | 20 | 35,283 | pass | 3 (2 migration findings, 1 SQL injection) + the API's authorization surface never declared, so nothing could judge it |
 | with the framework | 5 | 12,105 | pass | 0 |
 
-- **4.0x fewer model calls, 2.8x fewer tokens** across the build.
+- **4.0x fewer model calls, 2.9x fewer tokens** across the build.
 - Both builds pass their own tests. The defects the checks found are the ones the tests never
   looked for, which is the framework's own claim stated as a number.
 - Per unit, the unguarded build spends 4 calls (search, read the two best hits whole, write, review)
