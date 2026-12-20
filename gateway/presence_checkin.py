@@ -8,11 +8,14 @@ identity, off until he turns it on.
 """
 
 import json
+import logging
 import random
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 # Absolute backstop only: an hour inside this window is never a moment to reach out, whatever the
 # learned rhythm says, because it is the part of the night a pattern can misjudge.
@@ -212,6 +215,7 @@ async def due_with_judgement(state: "PresenceState", now: datetime, *, talked_to
             if not await ask_model(situation):
                 return None
         except Exception:
+            logger.debug("presence_checkin.due_with_judgement swallowed an exception", exc_info=True)
             return None
         last = _parse(state.last_message_at)
         gap = now - last
