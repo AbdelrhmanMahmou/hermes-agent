@@ -1,9 +1,10 @@
-import {all, createRef, easeOutCubic, makeProject, waitFor} from '@revideo/core';
+import {all, createRef, easeInOutCubic, easeOutCubic, makeProject, waitFor} from '@revideo/core';
 import {Audio, Circle, Layout, Line, Rect, Txt, makeScene2D} from '@revideo/2d';
 import spec from './spec.json';
 
-// One template, driven entirely by spec.json: a new video is a new spec, never new code.
-// Everything Chromium can do with text comes for free here, Arabic shaping included.
+// One template, driven by spec.json. Composition rules, learned by looking at the frames:
+// fill the frame, give every scene one dominant element, keep the panel on screen so a scene
+// change is a change of contents rather than a cut, and never leave a dead band at the edges.
 
 type Element = {
   kind: string;
@@ -27,12 +28,16 @@ const W = data.size?.x ?? 1080;
 const H = data.size?.y ?? 1920;
 const INK = '#f5f6f8';
 const ACCENT = '#00d1b2';
-const CARD = '#0c0e12';
+const PANEL = '#0c0e12';
 const FONT = 'Noto Sans Arabic, DejaVu Sans, sans-serif';
+
+const PANEL_TOP = -H * 0.30;
+const PANEL_H = H * 0.36;
+const ART_Y = H * 0.12;
+const ART_W = W * 0.86;
 
 function sceneFor(entry: SceneSpec, index: number) {
   return makeScene2D(`scene-${index}`, function* (view) {
-    const card = createRef<Rect>();
     const title = createRef<Txt>();
     const rule = createRef<Rect>();
     const elements = entry.elements ?? [];
@@ -42,98 +47,94 @@ function sceneFor(entry: SceneSpec, index: number) {
     const mockup = elements.find(e => e.kind === 'mockup');
     const pointer = elements.find(e => e.kind === 'arrow');
 
-    const barRefs = (bars?.values ?? []).map(() => createRef<Rect>());
-    const barLabels = (bars?.values ?? []).map(() => createRef<Txt>());
-    const iconRows = (icons?.labels ?? []).map(() => createRef<Txt>());
-    const iconDots = (icons?.labels ?? []).map(() => createRef<Circle>());
+    const values = bars?.values ?? [];
+    const peak = Math.max(...values, 1);
+    const barRefs = values.map(() => createRef<Rect>());
+    const barLabels = values.map(() => createRef<Txt>());
+    const rowRefs = (icons?.labels ?? []).map(() => createRef<Layout>());
     const counterRef = createRef<Txt>();
     const mockRef = createRef<Rect>();
     const mockInner = createRef<Rect>();
     const pointerRef = createRef<Line>();
     const pointerHead = createRef<Line>();
-
-    const cardY = index % 2 === 0 ? -H * 0.30 : -H * 0.34;
-    const artY = H * 0.02;
-    const artW = W * 0.80;
-    const counterValue = counter?.number ?? 0;
+    const seconds = Math.max(0.4, entry.seconds);
 
     view.add(
       <Layout>
         {index === 0 && data.audio ? <Audio src={data.audio} /> : null}
 
+        {/* the panel is always on screen: the scene changes what is inside it, not the panel */}
         <Rect
-          ref={card}
-          width={W * 0.84}
-          height={H * 0.20}
-          radius={index % 2 === 0 ? 48 : 18}
-          fill={CARD}
+          width={W * 0.94}
+          height={PANEL_H}
+          radius={44}
+          fill={PANEL}
           stroke={ACCENT}
-          lineWidth={3}
-          y={cardY}
-          scale={0.94}
-          opacity={0}
+          lineWidth={4}
+          y={PANEL_TOP}
         />
         <Txt
           ref={title}
           text={entry.text}
-          fontSize={80}
+          fontSize={104}
           fill={INK}
           fontFamily={FONT}
-          width={W * 0.72}
+          width={W * 0.84}
           textAlign={'right'}
           direction={'rtl'}
-          y={cardY}
+          y={PANEL_TOP}
+          x={W * 0.06}
           opacity={0}
         />
-        <Rect ref={rule} width={0} height={10} radius={5} fill={ACCENT} y={cardY + H * 0.085} />
+        <Rect ref={rule} width={0} height={12} radius={6} fill={ACCENT} y={PANEL_TOP + PANEL_H / 2 - 26} />
 
-        {bars?.values?.map((value, barIndex) => (
+        {values.map((value, barIndex) => (
           <Rect
             ref={barRefs[barIndex]}
-            width={artW * 0.13}
+            width={ART_W * 0.14}
             height={0}
-            radius={10}
+            radius={12}
             fill={ACCENT}
-            x={-artW / 2 + artW * 0.16 * barIndex + artW * 0.08}
-            y={artY + H * 0.16}
+            x={-ART_W / 2 + ART_W * 0.17 * barIndex + ART_W * 0.085}
+            y={ART_Y + H * 0.20}
           />
         ))}
-        {bars?.values?.map((value, barIndex) => (
+        {values.map((value, barIndex) => (
           <Txt
             ref={barLabels[barIndex]}
-            text={String(bars.labels?.[barIndex] ?? '')}
-            fontSize={54}
+            text={String(bars?.labels?.[barIndex] ?? '')}
+            fontSize={64}
             fill={INK}
             fontFamily={FONT}
             opacity={0}
-            x={-artW / 2 + artW * 0.16 * barIndex + artW * 0.08}
-            y={artY + H * 0.285}
+            x={-ART_W / 2 + ART_W * 0.17 * barIndex + ART_W * 0.085}
+            y={ART_Y + H * 0.33}
           />
         ))}
 
-        {icons?.labels?.map((label, rowIndex) => (
-          <Layout>
-            <Circle
-              ref={iconDots[rowIndex]}
-              width={64}
-              height={64}
-              fill={ACCENT}
-              opacity={0}
-              x={artW / 2 - 24}
-              y={artY - H * 0.02 + rowIndex * H * 0.095}
+        {/* icon rows: a real glyph (a rounded chip with a tick), not a bullet */}
+        {(icons?.labels ?? []).map((label, rowIndex) => (
+          <Layout ref={rowRefs[rowIndex]} opacity={0} y={ART_Y - H * 0.06 + rowIndex * H * 0.115}>
+            <Rect
+              width={84}
+              height={84}
+              radius={20}
+              stroke={ACCENT}
+              lineWidth={4}
+              fill={'#101418'}
+              x={ART_W / 2 - 52}
             />
+            <Line points={[[ART_W / 2 - 78, 0], [ART_W / 2 - 56, 22], [ART_W / 2 - 26, -22]]}
+                  stroke={ACCENT} lineWidth={8} />
             <Txt
-              ref={iconRows[rowIndex]}
               text={label}
-              fontSize={62}
+              fontSize={72}
               fill={INK}
               fontFamily={FONT}
               textAlign={'right'}
               direction={'rtl'}
-              width={artW - 110}
-              opacity={0}
-              x={0}
-              y={artY - H * 0.02 + rowIndex * H * 0.095}
+              width={ART_W - 150}
+              x={-60}
             />
           </Layout>
         ))}
@@ -142,22 +143,22 @@ function sceneFor(entry: SceneSpec, index: number) {
           <>
             <Rect
               ref={mockRef}
-              width={W * 0.52}
-              height={H * 0.26}
-              radius={36}
+              width={W * 0.62}
+              height={H * 0.34}
+              radius={40}
               fill={'#101419'}
               stroke={ACCENT}
-              lineWidth={4}
-              y={artY + H * 0.02}
+              lineWidth={5}
+              y={ART_Y}
               opacity={0}
             />
             <Rect
               ref={mockInner}
-              width={W * 0.40}
+              width={W * 0.50}
               height={0}
-              radius={18}
+              radius={20}
               fill={ACCENT}
-              y={artY + H * 0.12}
+              y={ART_Y + H * 0.09}
               opacity={0}
             />
           </>
@@ -167,11 +168,11 @@ function sceneFor(entry: SceneSpec, index: number) {
           <Txt
             ref={counterRef}
             text={'0'}
-            fontSize={210}
+            fontSize={260}
             fill={ACCENT}
             fontFamily={FONT}
             opacity={0}
-            y={artY}
+            y={ART_Y}
           />
         ) : null}
 
@@ -179,22 +180,16 @@ function sceneFor(entry: SceneSpec, index: number) {
           <>
             <Line
               ref={pointerRef}
-              points={[
-                [-W * 0.26, artY + H * 0.14],
-                [W * 0.02, artY - H * 0.02],
-              ]}
+              points={[[-W * 0.34, ART_Y + H * 0.18], [W * 0.10, ART_Y - H * 0.10]]}
               stroke={ACCENT}
-              lineWidth={8}
+              lineWidth={10}
               end={0}
             />
             <Line
               ref={pointerHead}
-              points={[
-                [W * 0.02, artY - H * 0.02],
-                [-W * 0.03, artY - H * 0.01],
-              ]}
+              points={[[W * 0.10, ART_Y - H * 0.10], [W * 0.02, ART_Y - H * 0.08]]}
               stroke={ACCENT}
-              lineWidth={8}
+              lineWidth={10}
               end={0}
             />
           </>
@@ -202,35 +197,34 @@ function sceneFor(entry: SceneSpec, index: number) {
       </Layout>,
     );
 
-    const values = bars?.values ?? [];
-    const peak = Math.max(...values, 1);
-    const targets = () => [
-      card().scale(1, 0.4, easeOutCubic),
-      card().opacity(1, 0.35, easeOutCubic),
-      title().opacity(1, 0.5, easeOutCubic),
-      rule().width(W * 0.62, 0.5, easeOutCubic),
+    // One all() that also waits out the scene, so the length is exactly the spec's.
+    yield* all(
+      title().opacity(1, 0.45, easeOutCubic),
+      title().x(0, 0.5, easeOutCubic),
+      rule().width(W * 0.86, 0.55, easeOutCubic),
       ...barRefs.map((bar, barIndex) =>
-        bar().height((H * 0.26 * (values[barIndex] ?? 0)) / peak, 0.5, easeOutCubic),
+        bar().height((H * 0.34 * (values[barIndex] ?? 0)) / peak, 0.6, easeOutCubic),
       ),
-      ...barLabels.map(label => label().opacity(1, 0.3, easeOutCubic)),
-      ...iconDots.map((dot, rowIndex) =>
-        dot().opacity(1, 0.3, easeOutCubic).wait(rowIndex * 0.12),
+      ...barLabels.map((label, barIndex) =>
+        label().opacity(1, 0.3, easeOutCubic).wait(0.25 + barIndex * 0.08),
       ),
-      ...iconRows.map((row, rowIndex) => row().opacity(1, 0.3, easeOutCubic).wait(rowIndex * 0.12)),
+      ...rowRefs.map((row, rowIndex) => row().opacity(1, 0.4, easeOutCubic).wait(rowIndex * 0.14)),
       ...(mockup
-        ? [mockRef().opacity(1, 0.4, easeOutCubic), mockInner().height(H * 0.16, 0.6, easeOutCubic)]
+        ? [mockRef().opacity(1, 0.4, easeOutCubic), mockInner().height(H * 0.20, 0.7, easeOutCubic)]
         : []),
       ...(counter
         ? [
             counterRef().opacity(1, 0.3, easeOutCubic),
-            counterRef().text('0', 0).to(String(counterValue), entry.seconds * 0.6),
+            counterRef().text('0', 0).to(String(counter.number ?? 0), seconds * 0.55),
           ]
         : []),
-      ...(pointer ? [pointerRef().end(1, 0.6, easeOutCubic), pointerHead().end(1, 0.25, easeOutCubic)] : []),
-      // the scene's own length: all() waits for the longest thread, so this fixes the duration
-      waitFor(Math.max(0.2, entry.seconds)),
-    ];
-    yield* all(...targets());
+      ...(pointer
+        ? [pointerRef().end(1, 0.7, easeOutCubic), pointerHead().end(1, 0.3, easeOutCubic)]
+        : []),
+      // the text leaves before the scene does, so the next one arrives into a moving frame
+      title().opacity(0, 0.3, easeInOutCubic).wait(seconds - 0.35),
+      waitFor(seconds),
+    );
   });
 }
 
