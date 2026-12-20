@@ -17,7 +17,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from architecture.route import REPO, WA, cli_ready
+from architecture.route import REPO, cli_ready, wa_script
 
 
 @dataclass(frozen=True)
@@ -33,7 +33,7 @@ def check(*, mode: str = "branch", base: str | None = None, timeout: float = 900
     """Run the configured gate. Not-built is not a failure; a finding is."""
     if not cli_ready():
         return Verdict(ok=True, ran=False, detail="the framework CLI is not built in this checkout")
-    args = [sys.executable, str(WA), "gate", "check", "--mode", mode, "--json"]
+    args = [sys.executable, str(wa_script()), "gate", "check", "--mode", mode, "--json"]
     if base:
         args += ["--base", base]
     try:

@@ -28,12 +28,27 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-# The CLI comes from the checkout that has it built: a snapshot of a commit carries no build output,
-# and building one inside a commit hook would cost more than the lane is worth.
-WA_ROOT = Path(os.environ.get("HERMES_WA_ROOT") or REPO)
-WA = WA_ROOT / "scripts" / "wa"
-CLI = WA_ROOT / "vendor" / "well-architected" / "packages" / "cli" / "dist" / "cli.js"
-CACHE = REPO / ".well-architected" / "cache" / "route"
+
+
+def wa_root() -> Path:
+    """The checkout whose built CLI is used: an override, else this one.
+
+    Resolved at call time, not at import: a module constant would freeze the launch profile's
+    value, and the environment it reads is the caller's, not the module's.
+    """
+    return Path(os.environ.get("HERMES_WA_ROOT") or REPO)  # health: allow HX002 -- a checkout-path override for the vendored CLI, not a behavioural setting; tests point it at a fixture
+
+
+def wa_script() -> Path:
+    return wa_root() / "scripts" / "wa"
+
+
+def cli_path() -> Path:
+    return wa_root() / "vendor" / "well-architected" / "packages" / "cli" / "dist" / "cli.js"
+
+
+def cache_dir() -> Path:
+    return REPO / ".well-architected" / "cache" / "route"
 
 # A brief is the rule and its decision table, not the whole skill: ~1.2k tokens against ~4.5k.
 BRIEF_BUDGET = 1200
@@ -69,7 +84,7 @@ class Owner:
 
 def cli_ready() -> bool:
     """True once the vendored CLI has been built; a turn never waits for the build."""
-    return CLI.is_file()
+    return cli_path().is_file()
 
 
 def _run(args: list[str], timeout: float) -> dict | None:
@@ -79,7 +94,7 @@ def _run(args: list[str], timeout: float) -> dict | None:
     env = {**os.environ, "NO_COLOR": "1", "CI": "1"}
     try:
         done = subprocess.run(
-            [sys.executable, str(WA), *args],
+            [sys.executable, str(wa_script()), *args],
             cwd=REPO,
             capture_output=True,
             text=True,
@@ -101,7 +116,7 @@ def _run(args: list[str], timeout: float) -> dict | None:
 
 
 def _cached(kind: str, key: str) -> dict | None:
-    path = CACHE / kind / f"{key}.json"
+    path = cache_dir() / kind / f"{key}.json"
     try:
         if time.time() - path.stat().st_mtime > CACHE_TTL_S:
             return None
@@ -111,7 +126,7 @@ def _cached(kind: str, key: str) -> dict | None:
 
 
 def _remember(kind: str, key: str, body: dict) -> None:
-    path = CACHE / kind / f"{key}.json"
+    path = cache_dir() / kind / f"{key}.json"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
