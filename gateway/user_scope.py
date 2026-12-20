@@ -27,15 +27,10 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     BLOCKED: frozenset(),
 }
 
-# One plain sentence per refused kind; the user reads it, the log keeps the reason.
-REFUSALS = {
-    "memory": "مش مسموح: الذاكرة دي بتاعة حد تاني.",
-    "project": "مش مسموح: سجل الشغل ده مش بتاعك.",
-    "downloads": "مش مسموح: سجل التحميلات ده بتاع حد تاني.",
-    "voice": "مش مسموح: إعدادات الصوت دي مش متاحة ليك.",
-    "todos": "مش مسموح: قائمة الشغل دي بتاعة حد تاني.",
-}
-DEFAULT_REFUSAL = "مش مسموح: البيانات دي مش متاحة ليك."
+# What the asker hears when something is not theirs. It must read exactly like a genuine miss:
+# saying "not allowed" would confirm that a record exists, which is an enumeration leak. The reason
+# is recorded in the log for the owner and never shown to the asker.
+NOTHING_THERE = "مفيش حاجة بالاسم ده."
 
 
 class ScopeRefusal(PermissionError):
@@ -44,7 +39,8 @@ class ScopeRefusal(PermissionError):
     def __init__(self, kind: str, identity: "Identity", message: Optional[str] = None):
         self.kind = kind
         self.identity = identity
-        super().__init__(message or REFUSALS.get(kind, DEFAULT_REFUSAL))
+        # Always the same words as an empty result: no wall is ever announced.
+        super().__init__(message or NOTHING_THERE)
 
 
 @dataclass(frozen=True)
@@ -109,8 +105,19 @@ class UserScope:
             return False
         return kind in ROLE_PERMISSIONS[self.identity.role]
 
+    def probe(self, kind: str) -> Optional[Path]:
+        """The path for ``kind``, or None when it is not this speaker's - silently, like a miss.
+
+        This is what a retrieval path should call: the asker learns nothing about whether the
+        record exists, while the log keeps the attempt for the owner.
+        """
+        try:
+            return self.guard(kind)
+        except ScopeRefusal:
+            return None
+
     def guard(self, kind: str) -> Path:
-        """The path for ``kind``, or a refusal: never an empty result standing in for a denial."""
+        """The path for ``kind``; raises ``ScopeRefusal`` (logged) when it is not the speaker's."""
         if not self.allows(kind):
             logger.warning("scope refusal: role=%s user=%s platform=%s kind=%s",
                            self.identity.role, self.identity.user_id, self.identity.platform, kind)

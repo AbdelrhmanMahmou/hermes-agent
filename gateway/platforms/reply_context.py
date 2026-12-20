@@ -40,7 +40,8 @@ def clear_cache() -> None:
     _cache.clear()
 
 
-def recall_memory(query: str, *, root: Optional[Path] = None, limit: int = 4) -> list[str]:
+def recall_memory(query: str, *, root: Optional[Path] = None, limit: int = 4,
+                  sharing=None, viewer_id: str = "", group_id: Optional[str] = None) -> list[str]:
     """The few memory notes closest to what he just said, as one-line reminders."""
     root = root or memory_root()
     if root is None or not (query or "").strip():
@@ -52,6 +53,11 @@ def recall_memory(query: str, *, root: Optional[Path] = None, limit: int = 4) ->
         return []
     lines = []
     for note in hits:
+        note_id = str(getattr(note, "id", "") or "")
+        if sharing is not None and note_id:
+            from gateway.sharing import may_disclose
+            if not may_disclose(sharing.rule_for(note_id), viewer_id, group_id=group_id):
+                continue  # private unless the owner shared it: looks like it was never there
         title = getattr(note, "title", None) or getattr(note, "id", "")
         body = re.sub(r"\s+", " ", str(getattr(note, "body", "") or ""))[:220]
         lines.append(f"- {title}: {body}".rstrip())
@@ -86,14 +92,17 @@ def project_record(root: Optional[Path], *, limit: int = 24) -> list[str]:
 
 
 def assemble(*, query: str, turns: list[dict], busy: Optional[str] = None,
-             memory: Optional[Path] = None, project: Optional[Path] = None) -> str:
+             memory: Optional[Path] = None, project: Optional[Path] = None,
+             sharing=None, viewer_id: str = "", group_id: Optional[str] = None) -> str:
     """The decision's context: recent turns for tone, retrieved durable facts for meaning."""
     parts: list[str] = []
     record = project_record(project)
     if record:
         parts.append("The project's documentation folder (comments/) holds, newest first:\n"
                      + "\n".join(record))
-    remembered = recall_memory(query, root=memory) if memory is not None else []
+    remembered = (recall_memory(query, root=memory, sharing=sharing,
+                                viewer_id=viewer_id, group_id=group_id)
+                  if memory is not None else [])
     if remembered:
         parts.append("From memory, closest to what he just said:\n" + "\n".join(remembered))
     if busy:

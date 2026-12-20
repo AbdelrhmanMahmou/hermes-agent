@@ -2,8 +2,8 @@
 
 import pytest
 
-from gateway.user_scope import (ALLOWED, BLOCKED, GUEST, OWNER, Identity, ScopeRefusal,
-                                UserScope, resolve_identity)
+from gateway.user_scope import (ALLOWED, BLOCKED, GUEST, NOTHING_THERE, OWNER, Identity,
+                                ScopeRefusal, UserScope, resolve_identity)
 
 
 class _Source:
@@ -71,5 +71,5 @@ def test_refusal_is_plain_and_logged(tmp_path, caplog):
     with caplog.at_level("WARNING"):
         with pytest.raises(ScopeRefusal) as caught:
             scope.guard("memory")
-    assert "مش مسموح" in str(caught.value)
-    assert "scope refusal" in caplog.text
+    assert str(caught.value) == NOTHING_THERE  # never announces a wall
+    assert "scope refusal" in caplog.text      # but the owner's log knows

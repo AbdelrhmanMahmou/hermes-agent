@@ -24,7 +24,8 @@ from gateway.platforms.base_log_safety import _log_safe_path, describe_proxy_err
 from gateway.platforms.base_image_sniff import _looks_like_image
 from gateway.platforms.base_media_flags import pad_inline_flags
 from gateway.platforms.reply_context import assemble as assemble_reply_context
-from gateway.user_scope import ScopeRefusal, UserScope, resolve_identity
+from gateway.sharing import SharingStore
+from gateway.user_scope import UserScope, resolve_identity
 from gateway.platforms.voice_intent import copyable_part, decide_reply_register
 from gateway.platforms.base_kanban_media import _kanban_attachment_roots, _kanban_board_db_paths
 from gateway.run_plugin_rewire import snapshot_platform_factories, wire_platform_handlers
@@ -4011,19 +4012,17 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         form = "voice" if getattr(event, "message_type", None) == MessageType.VOICE else "text"
         text = getattr(event, "text", "") or ""
         # Every durable read is scoped to the speaker; a refusal narrows the context, never widens it.
+        # Scoped reads: a refusal is a silent miss for the asker and a log line for the owner.
         scope = UserScope(resolve_identity(event.source))
-        memory_dir = project_dir = None
-        try:
-            memory_dir = scope.guard("memory")
-        except ScopeRefusal:
-            pass
-        try:
-            project_dir = scope.guard("project") if self._project_record_root() else None
-        except ScopeRefusal:
-            pass
+        memory_dir = scope.probe("memory")
+        project_dir = scope.probe("project") if self._project_record_root() else None
+        group_id = getattr(event.source, "chat_id", None) if getattr(
+            event.source, "chat_type", "dm") in {"group", "channel", "thread"} else None
         context = assemble_reply_context(
             query=text, turns=self._reply_turns(chat_id), busy=busy,
-            memory=memory_dir, project=project_dir or None)
+            memory=memory_dir, project=project_dir or None,
+            sharing=SharingStore(scope.root), viewer_id=scope.identity.user_id,
+            group_id=str(group_id) if group_id else None)
         register, why = await decide_reply_register(
             turns=self._reply_turns(chat_id), current_text=text, message_type=form, busy=busy,
             context=context)
