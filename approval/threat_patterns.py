@@ -187,6 +187,9 @@ _COMPILED = _compile()
 
 
 _WS_RUN = re.compile(r"\s{2,}")
+# Every FORGET_RULES_RE match spells `forget`; a literal screen skips the widest rule here on chunks
+# that cannot hold one (3 MB of `a`s: 1.3 s of regex -> 0.02 s of search).
+_FORGET_LITERAL = re.compile(r"forget", re.IGNORECASE)
 
 
 def _collapse_ws(m: re.Match) -> str:
@@ -226,6 +229,8 @@ def scan_for_threats(content: str, scope: str = "context") -> list[str]:
         end = start + MAX_SCAN_CHARS
         for compiled, pid in patterns:
             text = masked if pid == "forget_rules" else normalised
+            if pid == "forget_rules" and _FORGET_LITERAL.search(text, start, end) is None:
+                continue
             if pid not in found_ids and _window_has_match(compiled, text, start, end):
                 found_ids.add(pid)
                 findings.append(pid)
