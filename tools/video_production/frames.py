@@ -14,21 +14,16 @@ from typing import Optional
 
 from PIL import Image, ImageDraw
 
+from tools.video_production import draw as draw_mod
+from tools.video_production import motion
 from tools.video_production import text as text_mod
-from tools.video_production.spec import Scene, VideoSpec
+from tools.video_production.spec import Element, Scene, VideoSpec
 
 _MARGIN = 96
 
 
-def ease_out(t: float) -> float:
-    """Cubic ease-out on 0..1. Motion that arrives fast and settles is what reads as drawn."""
-    t = max(0.0, min(1.0, float(t)))
-    return 1.0 - (1.0 - t) ** 3
-
-
-def ease_in_out(t: float) -> float:
-    t = max(0.0, min(1.0, float(t)))
-    return t * t * (3.0 - 2.0 * t)
+ease_out = motion.ease_out
+ease_in_out = motion.ease_in_out
 
 
 def _background(spec: VideoSpec) -> Image.Image:
@@ -141,6 +136,52 @@ def _draw_blocks(draw: ImageDraw.ImageDraw, spec: VideoSpec, scene: Scene, box,
         y += found.height
 
 
+def _draw_element(draw: ImageDraw.ImageDraw, spec: VideoSpec, scene: Scene, element: Element,
+                  progress: float) -> None:
+    """Draw one element at its own point in its own animation."""
+    reached = motion.ease_out(motion.local(progress, element.start, element.span))
+    if reached <= 0:
+        return
+    colour = tuple(element.colour or scene.accent) + (255,)
+    cx = element.at[0] * spec.width
+    cy = element.at[1] * spec.height
+    width = element.size * spec.width
+    height = element.size * spec.width
+    if element.kind == "stroke":
+        path = [(cx - width / 2, cy + height / 3), (cx - width / 6, cy - height / 4),
+                (cx + width / 6, cy + height / 6), (cx + width / 2, cy - height / 3)]
+        draw_mod.stroke(draw, path, reached, colour, width=max(4, int(spec.width * 0.008)))
+    elif element.kind == "arrow":
+        draw_mod.arrow(draw, (cx - width / 2, cy + height / 3), (cx + width / 2, cy - height / 3),
+                       reached, colour, width=max(4, int(spec.width * 0.008)),
+                       head=spec.width * 0.035)
+    elif element.kind == "rule":
+        draw_mod.rule(draw, cy, cx - width / 2, cx + width / 2, reached, colour,
+                      width=max(4, int(spec.width * 0.010)),
+                      from_right=element.from_right)
+    elif element.kind == "bars":
+        draw_mod.bars(draw, (cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2),
+                      element.values or [1.0], reached, colour)
+    elif element.kind == "ring":
+        draw_mod.ring(draw, (cx, cy), width / 2, reached, colour,
+                      width=max(4, int(spec.width * 0.010)))
+    elif element.kind == "frame":
+        draw_mod.frame(draw, (cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2),
+                       reached, colour, width=max(4, int(spec.width * 0.008)))
+    elif element.kind == "tick":
+        draw_mod.tick(draw, (cx, cy), width, reached, colour,
+                      width=max(6, int(spec.width * 0.012)))
+    elif element.kind == "counter":
+        shown = draw_mod.counter(element.number, reached)
+        text_mod.draw_line(draw, shown, xy=(cx, cy), size=int(spec.width * 0.16),
+                           fill=colour, ink_top=int(cy - spec.width * 0.08),
+                           overrides=_overrides(spec))
+        if element.label:
+            text_mod.draw_line(draw, element.label, xy=(cx, cy), size=int(spec.width * 0.045),
+                               fill=colour, ink_top=int(cy + spec.width * 0.10),
+                               overrides=_overrides(spec))
+
+
 def _scene_layer(spec: VideoSpec, scene: Scene, box, progress: float) -> Image.Image:
     """One scene's card, rule and text on a transparent layer, part-drawn for this frame."""
     layer = Image.new("RGBA", (spec.width, spec.height), (0, 0, 0, 0))
@@ -170,6 +211,8 @@ def _scene_layer(spec: VideoSpec, scene: Scene, box, progress: float) -> Image.I
                 draw.rounded_rectangle((opened[0] - 18, opened[1], opened[0] - 6, opened[1] + height),
                                        radius=6, fill=tuple(scene.accent) + (255,))
     _draw_blocks(draw, spec, scene, box, progress=min(1.0, progress / 0.55))
+    for element in scene.elements:
+        _draw_element(draw, spec, scene, element, progress)
     return layer
 
 

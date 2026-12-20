@@ -75,6 +75,41 @@ VIDEO_PRODUCE_SCHEMA: dict[str, Any] = {
                     "properties": {
                         "text": {"type": "string", "description": "The line on this card."},
                         "seconds": {"type": "number", "description": "How long it stays."},
+                        "variant": {
+                            "type": "integer",
+                            "description": "Card layout 0-2. Cycles on its own if left out.",
+                        },
+                        "elements": {
+                            "type": "array",
+                            "description": (
+                                "Things drawn on this card, each animating itself: a rule that "
+                                "sweeps, an arrow that draws to its target, bars that grow, a "
+                                "ring that closes, a tick, a device outline, a counting number. "
+                                "Only pass values and numbers he actually gave."
+                            ),
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "kind": {"type": "string",
+                                             "enum": ["stroke", "arrow", "rule", "bars", "ring",
+                                                      "frame", "tick", "counter"]},
+                                    "at": {"type": "array", "items": {"type": "number"},
+                                           "description": "Centre as fractions of the frame, [x, y]."},
+                                    "size": {"type": "number",
+                                             "description": "Size as a fraction of frame width."},
+                                    "start": {"type": "number",
+                                              "description": "When it starts, 0-1 of the scene."},
+                                    "span": {"type": "number",
+                                             "description": "How long it takes, 0-1 of the scene."},
+                                    "values": {"type": "array", "items": {"type": "number"},
+                                               "description": "For bars: his values, in order."},
+                                    "number": {"type": "number",
+                                               "description": "For counter: the number to count to."},
+                                    "label": {"type": "string"},
+                                },
+                                "required": ["kind"],
+                            },
+                        },
                     },
                     "required": ["text"],
                 },
@@ -134,31 +169,56 @@ def video_produce_tool(request: str, seconds: Optional[float] = None,
     return json.dumps(payload, ensure_ascii=False)
 
 
+def _elements(raw: Any) -> list:
+    """Scene elements from the tool arguments, in the shape the renderer wants."""
+    from tools.video_production.spec import Element
+
+    out = []
+    for item in raw or []:
+        item = item or {}
+        kind = str(item.get("kind") or "").strip()
+        if not kind:
+            continue
+        at = item.get("at") or [0.5, 0.74]
+        out.append(Element(
+            kind=kind,
+            at=(float(at[0]), float(at[1])),
+            size=float(item.get("size") or 0.3),
+            start=float(item.get("start") if item.get("start") is not None else 0.08),
+            span=float(item.get("span") if item.get("span") is not None else 0.45),
+            values=[float(value) for value in item.get("values") or []],
+            number=float(item.get("number") or 0.0),
+            label=str(item.get("label") or ""),
+        ))
+    return out
+
+
 def _spec_with_scenes(sentence: str, scenes: list[dict[str, Any]], store, seconds: Optional[float]):
     """One card per entry, with the assets the sentence named and no text nobody asked for."""
     from tools.video_production import brief as brief_mod
     from tools.video_production import pipeline
-    from tools.video_production.spec import Palette, Scene, TextBlock, VideoSpec
+    from tools.video_production.spec import Element, Palette, Scene, TextBlock, VideoSpec
 
     parsed = brief_mod.read(sentence, store)
     base = brief_mod.to_spec(parsed, seconds=seconds)  # resolves assets, or refuses here
     palette = base.palette or Palette()
-    texts = [(str((item or {}).get("text") or "").strip(), (item or {}).get("seconds"))
+    texts = [(str((item or {}).get("text") or "").strip(), (item or {}).get("seconds"),
+              (item or {}).get("variant"), _elements((item or {}).get("elements")))
              for item in scenes]
-    texts = [(text, span) for text, span in texts if text]
+    texts = [item for item in texts if item[0]]
     if not texts:
         return base
     total = float(base.total_seconds or 0.0) or float(seconds or 0.0)
     measured: list[float] = []
-    if base.voiceover_path and any(span is None for _text, span in texts):
+    if base.voiceover_path and any(item[1] is None for item in texts):
         measured = pipeline.voiceover_seconds(Path(base.voiceover_path), len(texts))
         if measured:
             total = sum(measured)
-    given = sum(float(span) for _text, span in texts if span)
-    share = max(0.5, (total - given) / max(1, sum(1 for _text, span in texts if not span)))
+    given = sum(float(item[1]) for item in texts if item[1])
+    share = max(0.5, (total - given) / max(1, sum(1 for item in texts if not item[1])))
     measured_at = 0
     spans: list[float] = []
-    for _text, span in texts:
+    for _text, span, _variant, _elements_list in texts:
         if span:
             spans.append(float(span))
         elif measured:
@@ -167,10 +227,11 @@ def _spec_with_scenes(sentence: str, scenes: list[dict[str, Any]], store, second
         else:
             spans.append(share)
     built = [
-        Scene(blocks=[TextBlock(text, size=84, color=palette.text, align="right")],
+        Scene(blocks=[TextBlock(item[0], size=84, color=palette.text, align="right")],
               seconds=span, accent=palette.accent, background=palette.background,
-              variant=index)
-        for index, ((text, _given), span) in enumerate(zip(texts, spans))
+              variant=int(item[2]) if item[2] is not None else position,
+              elements=item[3])
+        for position, (item, span) in enumerate(zip(texts, spans))
     ]
     return VideoSpec(
         scenes=built, palette=palette, total_seconds=total or sum(s.seconds for s in built),

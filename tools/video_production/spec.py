@@ -26,6 +26,27 @@ class TextBlock:
 
 
 @dataclass
+class Element:
+    """One drawn thing on a card, with its own place and its own window of the scene.
+
+    ``kind`` picks the shape (see :mod:`tools.video_production.draw`); ``at`` is the centre as
+    a fraction of the frame, ``size`` a fraction of the frame width, and ``start``/``span`` say
+    when inside the scene it draws itself. Nothing here invents content: a counter shows a
+    number the caller passes, and a chart shows values the caller passes.
+    """
+    kind: str = "rule"
+    at: tuple[float, float] = (0.5, 0.72)
+    size: float = 0.30
+    start: float = 0.08
+    span: float = 0.45
+    values: list[float] = field(default_factory=list)
+    number: float = 0.0
+    label: str = ""
+    colour: Optional[tuple[int, int, int]] = None
+    from_right: bool = True
+
+
+@dataclass
 class Scene:
     """One card on screen: a background, an optional accent, and lines of text."""
     blocks: list[TextBlock] = field(default_factory=list)
@@ -37,6 +58,7 @@ class Scene:
     # different words reads as static even while the text changes; the variant moves the box,
     # the rule and the type so consecutive cards look like different frames.
     variant: int = 0
+    elements: list[Element] = field(default_factory=list)
 
 
 @dataclass
