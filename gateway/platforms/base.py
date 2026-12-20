@@ -24,9 +24,14 @@ from gateway.platforms.base_log_safety import _log_safe_path, describe_proxy_err
 from gateway.platforms.base_image_sniff import _looks_like_image
 from gateway.platforms.base_media_flags import pad_inline_flags
 from gateway.platforms.reply_context import assemble as assemble_reply_context
-from gateway.platforms.reply_delivery import (record_turn as record_reply_turn,
+from gateway.platforms.reply_delivery import (deliver_menu_poll,
+                                              play_tts_file,
+                                              project_record_root,
+                                              record_turn as record_reply_turn,
                                               reply_register_for,
+                                              reply_scope_for,
                                               should_send_text_alongside_voice,
+                                              wants_auto_tts,
                                               turns_for as reply_turns_for)
 from gateway.platforms.reply_context import memory_root as reply_memory_root
 from gateway.pending_menu import take_pending
@@ -3957,43 +3962,17 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
 
     async def _synthesize_auto_tts(self, text_content: str, source: Optional[SessionSource] = None,
                                    ) -> tuple[list[str], Optional[str]]:
-        """``(existing_paths, requested_path)``, synthesized in ``source``'s profile scope (the turn's
-        scope is gone post-handler); platform-aware path built HERE (HERMES_SESSION_PLATFORM is cleared)."""
+        """``(existing_paths, requested_path)``, synthesized in ``source``'s profile scope."""
         from gateway.platforms.base_auto_tts import synthesize_auto_tts
         return await synthesize_auto_tts(self, text_content, source, build_auto_tts_output_path)
 
     def _reply_scope(self, source):
-        """``(the speaker's space, the sharing store to consult, whether they are the owner)``.
-
-        The owner's handles come from the configuration (``HERMES_OWNER_ID`` and the home channel),
-        so the owner keeps his own space here even on an install that never set the env var. The
-        grants always live in the OWNER's space: a guest's read is judged by his grants, not by
-        anything in the guest's own (empty) store.
-        """
-        from gateway.guest_tier import identity_for_source, owner_space
-        try:
-            from gateway.run import _load_gateway_config, _platform_config_key
-            config = _load_gateway_config()
-            platform_key = _platform_config_key(source.platform)
-        except Exception:
-            config, platform_key = {}, str(getattr(source, "platform", "") or "")
-        identity = identity_for_source(source, config, platform_key)
-        scope = UserScope(identity)
-        owner = owner_space(config, platform_key)
-        store_root = owner.root if owner is not None else scope.root
-        from gateway.people import FILE_NAME as PEOPLE_FILE, PeopleRegistry, canonical_viewer
-        from gateway.share_audit import FILE_NAME, ShareAudit
-        registry = PeopleRegistry(store_root / PEOPLE_FILE)
-        # One person, one identity: a grant names the person, so the same person writing from
-        # another platform is judged by the same grants.
-        viewer = canonical_viewer(identity.platform, identity.user_id, registry)
-        return (scope, SharingStore(store_root), identity.role == "owner",
-                ShareAudit(store_root / FILE_NAME), viewer)
+        """``(the speaker's space, the sharing store, whether they own it, the audit, the viewer)``."""
+        return reply_scope_for(source)
 
     def _project_record_root(self) -> Optional[Path]:
         """The checkout whose comments/ folder documents this project, when there is one."""
-        candidate = Path(__file__).resolve().parents[2]
-        return candidate if (candidate / "comments").is_dir() else None
+        return project_record_root()
 
     def _reply_turns(self, chat_id: str) -> list[dict]:
         """The last few turns of this chat as the register decision sees them (form + words)."""
@@ -4012,44 +3991,29 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
 
     async def _wants_auto_tts(self, event: MessageEvent, session_key: str, interrupt_event: asyncio.Event,
                         text_content: str, media_files: list) -> bool:
-        """Auto-TTS on voice input (voice-first), gated by /voice or voice.auto_tts; skipped when streaming
-        TTS already delivered audio this turn or the reply carries audio (an image or a file still speaks)."""
-        generation = getattr(interrupt_event, "_hermes_run_generation", None)
-        register = await self._reply_register(event)
-        return bool(
-            self._should_auto_tts_for_chat(event.source.chat_id) and register == "voice"
-            and text_content and not any(os.path.splitext(p)[1].lower() in _AUDIO_EXTS for p, _ in media_files)
-            and not event.voice_reply_consumed
-            and not self._streaming_tts_turn_completed(session_key, generation, event=event))
+        """Auto-TTS on a voice-first turn: the reply register says voice, and nothing spoke yet."""
+        return await wants_auto_tts(self, event, session_key, interrupt_event, text_content,
+                                    media_files)
 
     async def _play_tts_file(
         self, event: MessageEvent, text_content: str, tts_path: str, first: bool,
         metadata: dict[str, Any], record_delivery: Callable) -> bool:
-        """Play one synthesized TTS file. Returns True when the ORIGINAL reply text rode
-        along as a Telegram caption (first file, ≤1024 chars) so the text send is skipped."""
-        caption = None
-        if first and self.platform == Platform.TELEGRAM:
-            # The words were spoken; only a link, path or code rides along as text.
-            copyable = copyable_part(text_content)
-            if copyable and len(copyable) <= 1024:
-                caption = copyable
-        tts_result = await self.play_tts(
-            chat_id=event.source.chat_id, audio_path=tts_path, caption=caption, metadata=metadata)
-        record_delivery(tts_result)
-        return bool(caption and getattr(tts_result, "success", False))
+        """Play one synthesized TTS file; True when the reply text rode along as its caption."""
+        return await play_tts_file(self, event, text_content, tts_path, first, metadata,
+                                   record_delivery)
 
     async def _record_delivery_obligation(
         self, event: MessageEvent, session_key: str, text_content: str,
         delivery_adapter: "BasePlatformAdapter", is_ephemeral_response: bool,
         routing_metadata: Optional[dict[str, Any]] = None,
     ) -> Optional[str]:
-        return await record_final_obligation(self, event, session_key, text_content, delivery_adapter,
-                                             is_ephemeral_response, routing_metadata)
+        return await record_final_obligation(self, event, session_key, text_content,
+                                             delivery_adapter, is_ephemeral_response,
+                                             routing_metadata)
 
-    async def _finalize_delivery_obligation(
-        self, obligation_id: str, result: Any, event: MessageEvent,
-        delivery_adapter: "BasePlatformAdapter") -> None:
-        """Settle a ledgered final from its send result (``base_delivery_ledger.finalize_final_obligation``)."""
+    async def _finalize_delivery_obligation(self, obligation_id: str, result: Any,
+                                            event: MessageEvent,
+                                            delivery_adapter: "BasePlatformAdapter") -> None:
         await finalize_final_obligation(self, obligation_id, result, event, delivery_adapter)
 
     async def _deliver_media_attachments(
@@ -4354,17 +4318,8 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
                 _final_thread_metadata = _mark_notify_metadata(_thread_metadata)
                 # A tool left a menu this turn: ask with a poll and let the tap answer the turn,
                 # instead of printing the same list as text and waiting for a typed number.
-                _pending_menu = take_pending(session_key)
-                if _pending_menu and hasattr(self, "send_download_poll"):
-                    async def _on_menu_choice(number, label, _source=event.source):
-                        await self.handle_message(MessageEvent(
-                            text=str(number), message_type=MessageType.TEXT, source=_source))
-                        return ""
-                    _poll_result = await self.send_download_poll(
-                        event.source.chat_id, _pending_menu, session_key, _on_menu_choice,
-                        _final_thread_metadata)
-                    if getattr(_poll_result, "success", False):
-                        text_content = ""
+                if await deliver_menu_poll(self, event, session_key, _final_thread_metadata):
+                    text_content = ""
                 _tts_paths, _tts_requested_path = [], None
                 if await self._wants_auto_tts(
                         event, session_key, interrupt_event, text_content, media_files):
