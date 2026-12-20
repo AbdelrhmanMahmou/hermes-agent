@@ -14,12 +14,21 @@ so nothing in this file needs to know which is running.
 from __future__ import annotations
 
 import json
+import logging
+import os
+import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any, Optional
 
+from hermes_cli.config import load_config, save_config
+from hermes_constants import get_hermes_home
 from tools.registry import registry, tool_error
+
+logger = logging.getLogger(__name__)
+from tools.tts_tool import _load_tts_config, _voice_override_path, text_to_speech_tool
 
 VOICE_SCHEMA: dict[str, Any] = {
     "name": "voice",
@@ -70,10 +79,12 @@ PIPER_LICENCE = ("المحرّك piper رخصته MIT. ملف الصوت نفس�
 
 
 def piper_voices() -> dict[str, str]:
-    """The local piper voices on this machine: name -> the .onnx file."""
-    import os
+    """The local piper voices on this machine: name -> the .onnx file.
 
-    root = Path(os.environ.get("HERMES_PIPER_VOICES") or (Path.home() / ".hermes" / "voices"))
+    The folder is the profile's own ``voices`` directory, so an install that moves its home keeps
+    its voices; ``HERMES_PIPER_VOICES`` only overrides it for a test or a second voice set.
+    """
+    root = Path(os.environ.get("HERMES_PIPER_VOICES") or (get_hermes_home() / "voices"))  # health: allow HX002 -- a test/second-set override, not a behavioural setting; the real location comes from get_hermes_home()
     if not root.is_dir():
         return {}
     return {path.stem: str(path) for path in sorted(root.glob("*.onnx"))}
@@ -81,9 +92,6 @@ def piper_voices() -> dict[str, str]:
 
 def speak_with_piper(model: Path, text: str, out_path: Path, *, speed: float = 1.0) -> Path:
     """Speak offline with piper. Raises rather than returning a file that is not there."""
-    import shutil
-    import subprocess
-    import sys
 
     binary = shutil.which("piper") or str(Path(sys.executable).with_name("piper"))
     if not Path(binary).is_file() and not shutil.which("piper"):
@@ -101,7 +109,6 @@ def speak_with_piper(model: Path, text: str, out_path: Path, *, speed: float = 1
 
 def audio_is_audible(path: Path) -> bool:
     """Measured, not assumed: a stream that exists is not audio that plays."""
-    import subprocess
 
     done = subprocess.run(
         ["ffmpeg", "-hide_banner", "-i", str(path), "-af", "volumedetect", "-f", "null", "-"],
@@ -122,8 +129,6 @@ def _edge_command() -> list[str]:
     process was started with the venv's python directly, and the first version then reported
     "no voices installed" on a machine where they were.
     """
-    import shutil
-    import sys
 
     found = shutil.which("edge-tts")
     if found:
@@ -153,7 +158,6 @@ def edge_voices(prefix: str = "") -> list[str]:
 
 def command_voices() -> dict[str, str]:
     """The command providers configured as voices: name -> the command that speaks them."""
-    from tools.tts_tool import _load_tts_config
 
     providers = (_load_tts_config() or {}).get("providers") or {}
     return {name: str(cfg.get("command", "")) for name, cfg in providers.items()
@@ -163,8 +167,7 @@ def command_voices() -> dict[str, str]:
 def scenario_voices(config: Optional[dict[str, Any]] = None) -> dict[str, str]:
     """The per-scenario defaults that are set: scenario -> voice."""
     if config is None:
-        from tools.tts_tool import _load_tts_config
-
+    
         config = _load_tts_config() or {}
     scenarios = (config or {}).get("scenarios") or {}
     return {name: str((value or {}).get("voice") or "") for name, value in scenarios.items()
@@ -215,7 +218,6 @@ def _save_voice_choice(chosen: str, voice: str) -> None:
     own tts.json (the same file the reader layers over the defaults). Only a turn with no identity
     writes the install-wide config, which is the owner's own single-user setup.
     """
-    from tools.tts_tool import _voice_override_path
 
     path = _voice_override_path()
     if path is not None:
@@ -232,7 +234,6 @@ def _save_voice_choice(chosen: str, voice: str) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(current, ensure_ascii=False, indent=1), encoding="utf-8")
         return
-    from hermes_cli.config import load_config, save_config
 
     config = load_config()
     tts = config.setdefault("tts", {})
@@ -247,151 +248,177 @@ def _save_voice_choice(chosen: str, voice: str) -> None:
 def voice_tool(action: str, voice: str = "", text: str = "", speed: Optional[float] = None,
                scope: str = "default", query: str = "", preview: bool = False) -> str:
     """List, audition, set or use a voice. Returns JSON; never a voice that is not installed."""
-    from tools.tts_tool import _load_tts_config, text_to_speech_tool
+    chosen = (action or "list").strip().lower()
+    handler = _ACTIONS.get(chosen)
+    if handler is None:
+        return tool_error(f"action مش معروف: {chosen}")
+    return handler(voice=voice, text=text, speed=speed, scope=scope, query=query, preview=preview)
 
+
+def _act_current(*, voice: str = "", text: str = "", speed: Optional[float] = None,
+                 scope: str = "default", query: str = "", preview: bool = False) -> str:
+    """What he has now: engine, default voice, and whether that default still exists."""
     config = _load_tts_config() or {}
-    action = (action or "list").strip().lower()
+    configured = (config.get("edge") or {}).get("voice")
+    installed = edge_voices()
+    payload: dict[str, Any] = {
+        "engine": (config.get("provider") or "edge"),
+        "edge_voice": configured,
+        "command_voices": sorted(command_voices()),
+        "scenarios": scenario_voices(config),
+        "local_fallback_voices": sorted(piper_voices()),
+    }
+    if configured and installed:
+        payload["default_installed"] = configured in installed
+        if configured not in installed:
+            # a default that no longer exists is worse than none: it fails at the moment
+            # he needs it, in the middle of a reply
+            payload["warning"] = (
+                f"الصوت الافتراضي «{configured}» مش متنصّب على الجهاز ده — "
+                "هيتحول للبديل المحلي وده هيبان في الرد.")
+    return json.dumps(payload, ensure_ascii=False)
 
-    if action == "current":
-        configured = (config.get("edge") or {}).get("voice")
-        installed = edge_voices()
-        payload: dict[str, Any] = {
-            "engine": (config.get("provider") or "edge"),
-            "edge_voice": configured,
-            "command_voices": sorted(command_voices()),
-            "scenarios": scenario_voices(config),
-            "local_fallback_voices": sorted(piper_voices()),
-        }
-        if configured and installed:
-            payload["default_installed"] = configured in installed
-            if configured not in installed:
-                # a default that no longer exists is worse than none: it fails at the moment
-                # he needs it, in the middle of a reply
-                payload["warning"] = (
-                    f"الصوت الافتراضي «{configured}» مش متنصّب على الجهاز ده — "
-                    "هيتحول للبديل المحلي وده هيبان في الرد.")
-        return json.dumps(payload, ensure_ascii=False)
 
-    if action == "list":
-        installed = edge_voices()
-        arabic = [name for name in installed if name.startswith("ar-")]
+def _act_list(*, voice: str = "", text: str = "", speed: Optional[float] = None,
+              scope: str = "default", query: str = "", preview: bool = False) -> str:
+    """The voices that are really installed, Arabic first."""
+    config = _load_tts_config() or {}
+    installed = edge_voices()
+    arabic = [name for name in installed if name.startswith("ar-")]
+    return json.dumps({
+        "success": True,
+        "engine": config.get("provider") or "edge",
+        "arabic_voices": arabic or [name for name in _EDGE_ARABIC if name in installed],
+        "total_installed": len(installed),
+        "command_voices": sorted(command_voices()),
+        "local_fallback_voices": sorted(piper_voices()),
+        "scenarios": scenario_voices(config),
+        "note": "اللي مش في القائمة مش متنصّب — مش هقترح صوت مش موجود.",
+    }, ensure_ascii=False)
+
+
+def _act_search(*, voice: str = "", text: str = "", speed: Optional[float] = None,
+                scope: str = "default", query: str = "", preview: bool = False) -> str:
+    """Find an installed voice by how he describes it."""
+    if not (query or "").strip():
+        return tool_error("محتاج كلمة أدور بيها، زي «مصري» أو «راجل» أو جزء من الاسم.")
+    found = search_voices(query)
+    if not found["installed_matches"] and not found["local_matches"]:
+        return tool_error(f"مفيش صوت متنصّب يطابق «{query}». مش هخترع واحد.")
+    return json.dumps({"success": True, **found}, ensure_ascii=False)
+
+
+def _speak(voice: str, text: str, speed: Optional[float]) -> str:
+    """One line in one voice, with the local fallback named when the primary engine refuses."""
+    args: dict[str, Any] = {"text": text}
+    if speed:
+        args["speed"] = float(speed)
+    failure = ""
+    try:
+        spoken = json.loads(text_to_speech_tool(voice_id=voice, **args))
+        if spoken.get("success") and spoken.get("file_path") and audio_is_audible(
+                Path(spoken["file_path"])):
+            return json.dumps({"success": True, "engine": spoken.get("provider") or "edge",
+                               "voice": voice, "fallback": False, **{
+                                   key: spoken.get(key) for key in ("file_path", "chunk_count")}},
+                              ensure_ascii=False)
+        failure = str(spoken.get("error") or "الملف اللي رجع مش مسموع")
+    except Exception as exc:  # the engine raising is a refusal to speak, not a crash of ours
+        logger.warning("voice: the primary engine refused (%s)", exc, exc_info=True)
+        failure = str(exc)
+    return _speak_locally(text, speed, failure)
+
+
+def _speak_locally(text: str, speed: Optional[float], failure: str) -> str:
+    """The local voice, named in the answer; no silent file is ever reported as a success."""
+    local = piper_voices()
+    if not local:
+        return tool_error(f"الصوت مردّش صوت ({failure})، ومفيش صوت محلي بديل متنصّب. "
+                          "مش هرجّع ملف صامت وأقول نجح.")
+    name, model = next(iter(local.items()))
+    target = Path(tempfile.mkdtemp(prefix="voice-")) / f"{name}.wav"
+    try:
+        speak_with_piper(Path(model), text, target, speed=float(speed or 1.0))
+    except Exception as exc:
+        logger.warning("voice: the local fallback failed too (%s)", exc, exc_info=True)
+        return tool_error(f"الصوت الأساسي فشل ({failure}) والبديل المحلي فشل كمان: {exc}")
+    if not audio_is_audible(target):
+        return tool_error("الملف اللي اتولد صامت — مرفوض، مش نجاح.")
+    return json.dumps({
+        "success": True, "engine": "piper", "voice": name, "fallback": True,
+        "file_path": str(target), "primary_failure": failure,
+        "licence": PIPER_LICENCE,
+        "note": "الصوت الأساسي فشل، فاتكلم الصوت المحلي ده. قلتلك عشان تعرف اللي سمعته.",
+    }, ensure_ascii=False)
+
+
+def _act_speak(*, voice: str = "", text: str = "", speed: Optional[float] = None,
+               scope: str = "default", query: str = "", preview: bool = False) -> str:
+    """Audition a voice, or say one thing in it without changing the default."""
+    if not (text or "").strip():
+        return tool_error("محتاج الجملة اللي هتتقال.")
+    if not voice:
+        return tool_error("محتاج اسم الصوت. نادِ list الأول وشوف المتاح.")
+    installed = edge_voices()
+    if voice in command_voices():
+        # a command provider is chosen by switching the provider, then putting it back
         return json.dumps({
-            "success": True,
-            "engine": config.get("provider") or "edge",
-            "arabic_voices": arabic or [name for name in _EDGE_ARABIC if name in installed],
-            "total_installed": len(installed),
-            "command_voices": sorted(command_voices()),
-            "local_fallback_voices": sorted(piper_voices()),
-            "scenarios": scenario_voices(config),
-            "note": "اللي مش في القائمة مش متنصّب — مش هقترح صوت مش موجود.",
+            "success": False, "needs_provider_switch": True, "provider": voice,
+            "note": ("الصوت ده command provider. عشان أستخدمه لازم tts.provider يتحول له. "
+                     "قولي أعمله default ولا أرجّعه بعدها."),
         }, ensure_ascii=False)
+    if voice not in installed:
+        near = [name for name in installed if voice.split("-")[0] in name][:5]
+        return tool_error(f"الصوت «{voice}» مش متنصّب. المتاح القريب: {'، '.join(near) or 'مفيش'}.")
+    return _speak(voice, text, speed)
 
-    if action == "search":
-        if not (query or "").strip():
-            return tool_error("محتاج كلمة أدور بيها، زي «مصري» أو «راجل» أو جزء من الاسم.")
-        found = search_voices(query)
-        if not found["installed_matches"] and not found["local_matches"]:
-            return tool_error(f"مفيش صوت متنصّب يطابق «{query}». مش هخترع واحد.")
-        return json.dumps({"success": True, **found}, ensure_ascii=False)
 
-    if action in ("audition", "use"):
-        if not (text or "").strip():
-            return tool_error("محتاج الجملة اللي هتتقال.")
-        if not voice:
-            return tool_error("محتاج اسم الصوت. نادِ list الأول وشوف المتاح.")
-        installed = edge_voices()
-        providers = command_voices()
-        if voice not in installed and voice not in providers:
-            near = [name for name in installed if voice.split("-")[0] in name][:5]
-            return tool_error(
-                f"الصوت «{voice}» مش متنصّب. المتاح القريب: {'، '.join(near) or 'مفيش'}.")
+def _act_set(*, voice: str = "", text: str = "", speed: Optional[float] = None,
+             scope: str = "default", query: str = "", preview: bool = False) -> str:
+    """Make a voice the default, or the voice for one context, for this speaker."""
+    if not voice:
+        return tool_error("محتاج اسم الصوت.")
+    if voice not in edge_voices() and voice not in command_voices():
+        return tool_error(f"الصوت «{voice}» مش متنصّب، فمش هخزنه كافتراضي.")
+    if preview:
+        return _preview_before_saving(voice, text, speed, scope)
+    chosen = (scope or "default").strip().lower()
+    try:
+        _save_voice_choice(chosen, voice)
+    except Exception as exc:  # a config write that failed is not a default that changed
+        logger.warning("voice: the choice could not be saved (%s)", exc, exc_info=True)
+        return tool_error(f"مقدرتش أحفظ الصوت الافتراضي: {exc}")
+    return json.dumps({"success": True, "scope": chosen, "voice": voice,
+                       "scenarios": {**scenario_voices(),
+                                     **({chosen: voice} if chosen != "default" else {})}},
+                      ensure_ascii=False)
 
-    if action == "search":
-        if not (query or "").strip():
-            return tool_error("محتاج كلمة أدور بيها، زي «مصري» أو «راجل» أو جزء من الاسم.")
-        found = search_voices(query)
-        if not found["installed_matches"] and not found["local_matches"]:
-            return tool_error(f"مفيش صوت متنصّب يطابق «{query}». مش هخترع واحد.")
-        return json.dumps({"success": True, **found}, ensure_ascii=False)
 
-    if action in ("audition", "use"):
-        args: dict[str, Any] = {"text": text}
-        if voice in command_voices():
-            # a command provider is chosen by switching the provider, then putting it back
-            return json.dumps({
-                "success": False,
-                "needs_provider_switch": True,
-                "provider": voice,
-                "note": ("الصوت ده command provider. عشان أستخدمه لازم tts.provider يتحول له. "
-                         "قولي أعمله default ولا أرجّعه بعدها."),
-            }, ensure_ascii=False)
-        if speed:
-            args["speed"] = float(speed)
-        failure = ""
-        try:
-            raw = text_to_speech_tool(voice_id=voice, **args)
-            spoken = json.loads(raw)
-            if spoken.get("success") and spoken.get("file_path") and audio_is_audible(
-                    Path(spoken["file_path"])):
-                return json.dumps({"success": True, "engine": spoken.get("provider") or "edge",
-                                   "voice": voice, "fallback": False, **{
-                                       key: spoken.get(key) for key in ("file_path", "chunk_count")}},
-                                  ensure_ascii=False)
-            failure = str(spoken.get("error") or "الملف اللي رجع مش مسموع")
-        except Exception as exc:  # the engine raising is a refusal to speak, not a crash of ours
-            failure = str(exc)
+def _preview_before_saving(voice: str, text: str, speed: Optional[float], scope: str) -> str:
+    """Hear it before it is stored: the save waits for a second call without ``preview``."""
+    sample = voice_tool("audition", voice=voice, text=text or "أهلاً، ده الصوت اللي هتسمعه.",
+                        speed=speed, scope=scope)
+    try:
+        spoken = json.loads(sample)
+    except (TypeError, ValueError):
+        return sample
+    if not spoken.get("success"):
+        return sample
+    return json.dumps({
+        "success": True, "saved": False, "pending": {"voice": voice, "scope": scope},
+        "preview": spoken,
+        "note": "دي معاينة. لو عاجبك قول set من غير preview وأنا أحفظه.",
+    }, ensure_ascii=False)
 
-        # the fallback is named in the answer, never silent
-        local = piper_voices()
-        if not local:
-            return tool_error(f"الصوت «{voice}» مردّش صوت ({failure})، ومفيش صوت محلي بديل "
-                              "متنصّب. مش هرجّع ملف صامت وأقول نجح.")
-        name, model = next(iter(local.items()))
-        target = Path(tempfile.mkdtemp(prefix="voice-")) / f"{name}.wav"
-        try:
-            speak_with_piper(Path(model), text, target, speed=float(speed or 1.0))
-        except Exception as exc:
-            return tool_error(f"الصوت الأساسي فشل ({failure}) والبديل المحلي فشل كمان: {exc}")
-        if not audio_is_audible(target):
-            return tool_error("الملف اللي اتولد صامت — مرفوض، مش نجاح.")
-        return json.dumps({
-            "success": True, "engine": "piper", "voice": name, "fallback": True,
-            "file_path": str(target), "primary_failure": failure,
-            "licence": PIPER_LICENCE,
-            "note": "الصوت الأساسي فشل، فاتكلم الصوت المحلي ده. قلتلك عشان تعرف اللي سمعته.",
-        }, ensure_ascii=False)
 
-    if action == "set":
-        if not voice:
-            return tool_error("محتاج اسم الصوت.")
-        if voice not in edge_voices() and voice not in command_voices():
-            return tool_error(f"الصوت «{voice}» مش متنصّب، فمش هخزنه كافتراضي.")
-        from hermes_cli.config import load_config, save_config
-
-        if preview:
-            sample = voice_tool("audition", voice=voice, text=text or "أهلاً، ده الصوت اللي هتسمعه.",
-                                speed=speed, scope=scope)
-            try:
-                spoken = json.loads(sample)
-            except (TypeError, ValueError):
-                return sample
-            if not spoken.get("success"):
-                return sample
-            return json.dumps({
-                "success": True, "saved": False, "pending": {"voice": voice, "scope": scope},
-                "preview": spoken,
-                "note": "دي معاينة. لو عاجبك قول set من غير preview وأنا أحفظه.",
-            }, ensure_ascii=False)
-        chosen = (scope or "default").strip().lower()
-        try:
-            _save_voice_choice(chosen, voice)
-        except Exception as exc:  # a config write that failed is not a default that changed
-            return tool_error(f"مقدرتش أحفظ الصوت الافتراضي: {exc}")
-        return json.dumps({"success": True, "scope": chosen, "voice": voice,
-                           "scenarios": {**scenario_voices(), **({chosen: voice} if chosen != "default" else {})}},
-                          ensure_ascii=False)
-
-    return tool_error(f"action مش معروف: {action}")
+_ACTIONS = {
+    "current": _act_current,
+    "list": _act_list,
+    "search": _act_search,
+    "audition": _act_speak,
+    "use": _act_speak,
+    "set": _act_set,
+}
 
 
 registry.register(
