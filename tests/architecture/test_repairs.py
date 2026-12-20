@@ -214,3 +214,21 @@ def test_the_chain_rewrites_a_message_only_log_instead_of_inserting_one(tmp_path
     body = path.read_text(encoding="utf-8")
     assert body.count("exc_info=True") == 1
     assert 'logger.debug("store check failed", exc_info=True)' in body
+
+
+def test_a_second_attempt_does_not_insert_a_second_log(tmp_path):
+    path = _write(
+        tmp_path,
+        "import logging\n\nlogger = logging.getLogger(__name__)\n\n\n"
+        "def f(store):\n"
+        "    try:\n"
+        "        return store()\n"
+        "    except Exception:\n"
+        '        logger.debug("mod.f swallowed an exception", exc_info=True)\n'
+        "        return {}\n",
+    )
+    applied = repairs.TracebackInserted().apply(_finding("mod.py", 9), tmp_path)
+
+    assert not applied.changed
+    assert "already logs the traceback" in applied.detail
+    assert path.read_text(encoding="utf-8").count("exc_info=True") == 1

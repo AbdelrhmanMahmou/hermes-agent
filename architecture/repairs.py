@@ -223,6 +223,8 @@ class TracebackInserted:
             return Applied(
                 False, detail="the handler already logs the exception it caught"
             )
+        if _logs_traceback(handler):
+            return Applied(False, detail="the handler already logs the traceback")
         if not handler.body:
             return Applied(False, detail="the handler has no body to log from")
         first = handler.body[0]
@@ -272,6 +274,21 @@ class _FirstApplied:
             details.append(applied.detail)
         unique = list(dict.fromkeys(detail for detail in details if detail))
         return Applied(False, detail="; ".join(unique))
+
+
+def _logs_traceback(handler: ast.ExceptHandler) -> bool:
+    """Whether the handler already logs with ``exc_info``: then there is nothing to add."""
+    for node in ast.walk(handler):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if not isinstance(func, ast.Attribute) or not isinstance(func.value, ast.Name):
+            continue
+        if func.value.id in _LOGGERS and any(
+            keyword.arg == "exc_info" for keyword in node.keywords
+        ):
+            return True
+    return False
 
 
 def _logger_name(tree: ast.AST) -> str | None:
