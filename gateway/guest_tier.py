@@ -11,7 +11,7 @@ there, to the list itself - never by asking each tool afterwards whether this ca
 
 import logging
 import os
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 from gateway.user_scope import ALLOWED, BLOCKED, GUEST, OWNER, resolve_identity
 
@@ -90,6 +90,31 @@ def identity_for_source(source: Any, config: Optional[dict] = None, platform_key
     return resolve_identity(source, owner_ids=owner_ids(config, platform_key))
 
 
+def owner_space(config: Optional[dict] = None, platform_key: str = ""):
+    """The owner's own space (his share rules live there), or None when nobody is the owner."""
+    ids = sorted(owner_ids(config, platform_key))
+    if not ids:
+        return None
+    from gateway.user_scope import Identity, UserScope
+    return UserScope(Identity(str(platform_key or ""), ids[0], OWNER))
+
+
+def granted_tools_for(store, viewer_id: str) -> list[str]:
+    """The tools the owner granted this person by name, and nothing else.
+
+    A tool grant is its own grant: granting ``read_file`` gives that one tool, never the file
+    toolset, and granting a note or a folder never adds a tool.
+    """
+    if store is None or not viewer_id:
+        return []
+    from gateway.sharing import TOOL, may_disclose
+    out = []
+    for name, rule in store.grants(TOOL).items():
+        if may_disclose(rule, viewer_id):
+            out.append(name)
+    return sorted(set(out))
+
+
 def guest_toolsets(enabled: Optional[list[str]], disabled: Optional[list[str]],
                    *, quiet_mode: bool = True) -> list[str]:
     """The utility toolsets that sit wholly inside what this platform already enables.
@@ -110,7 +135,8 @@ def guest_toolsets(enabled: Optional[list[str]], disabled: Optional[list[str]],
 
 
 def toolsets_for_turn(role: str, enabled: Optional[list[str]], disabled: Optional[list[str]],
-                      *, quiet_mode: bool = True) -> tuple[Optional[list[str]], Optional[list[str]]]:
+                      *, quiet_mode: bool = True,
+                      granted_tools: Iterable[str] = ()) -> tuple[Optional[list[str]], Optional[list[str]]]:
     """``(enabled, disabled)`` as *role* may have them, for the turn that is about to be assembled.
 
     This is the whole enforcement point for the tool list: a guest's agent is built from the
@@ -121,4 +147,20 @@ def toolsets_for_turn(role: str, enabled: Optional[list[str]], disabled: Optiona
         return enabled, disabled
     if not restriction:
         return [], disabled
-    return guest_toolsets(enabled, disabled, quiet_mode=quiet_mode), disabled
+    toolsets = guest_toolsets(enabled, disabled, quiet_mode=quiet_mode)
+    toolsets += _granted_toolsets(granted_tools)
+    return toolsets, disabled
+
+
+def _granted_toolsets(tools: Iterable[str]) -> list[str]:
+    """One runtime toolset per granted tool: the tier plus exactly what was granted, by name."""
+    names: list[str] = []
+    for tool in tools or ():
+        name = f"granted-{tool}"
+        if name in names:
+            continue
+        from tools.toolsets import TOOLSETS, create_custom_toolset
+        if name not in TOOLSETS:
+            create_custom_toolset(name, f"One tool the owner granted by name: {tool}", [str(tool)])
+        names.append(name)
+    return names

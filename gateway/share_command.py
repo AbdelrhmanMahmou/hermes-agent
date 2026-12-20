@@ -21,15 +21,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from gateway.sharing import ANYONE, GROUP, PEOPLE, PRIVATE, SharingStore
+from gateway.sharing import ANYONE, FILE, FOLDER, GROUP, NOTE, PEOPLE, PRIVATE, TOOL, SharingStore
 from gateway.user_scope import OWNER
 
 # The same words a miss and a refusal use everywhere else: nothing here may confirm that a record
 # exists to someone who may not see it.
 NOTHING_THERE = "مفيش حاجة بالاسم ده."
 
-USAGE = ("استخدم: /share <الحاجة> anyone | people <id> [<id> …] | group [<chat id>] | private\n"
-         "و/unshare <الحاجة> ترجّعها خاصة.")
+USAGE = ("استخدم: /share [note|file|folder|tool] <الحاجة> anyone | people <id> [<id> …] | "
+         "group [<chat id>] | private\nو/unshare <الحاجة> ترجّعها خاصة.")
 
 _ANYONE_WORDS = {"anyone", "any", "everyone", "all", "الكل", "أي-حد", "اي-حد"}
 _PRIVATE_WORDS = {"private", "none", "off", "خاص", "خاصة", "خاصه"}
@@ -40,12 +40,19 @@ _PEOPLE_WORDS = {"people", "person", "with", "ناس", "ل"}
 _ID_SPLIT = re.compile(r"[,\s]+")
 
 
+# A kind is written first, and it is part of the grant: a note called "report" and a file called
+# "report" are two different things to share.
+_KIND_WORDS = {"note": NOTE, "file": FILE, "folder": FOLDER, "tool": TOOL,
+               "نوتة": NOTE, "ملف": FILE, "فولدر": FOLDER, "أداة": TOOL}
+
+
 @dataclass(frozen=True)
 class ShareRequest:
     item: str
     scope: str
     people: tuple[str, ...] = ()
     group: str = ""
+    kind: str = NOTE
 
 
 def parse_share(arg: str, *, chat_id: str = "", chat_type: str = "") -> Optional[ShareRequest]:
@@ -57,6 +64,10 @@ def parse_share(arg: str, *, chat_id: str = "", chat_type: str = "") -> Optional
     words = (arg or "").split()
     if not words:
         return None
+    kind = NOTE
+    if words[0].lower() in _KIND_WORDS and len(words) > 1:
+        kind = _KIND_WORDS[words[0].lower()]
+        words = words[1:]
     in_group = str(chat_type or "").lower() in {"group", "channel", "thread"}
 
     def rest(count: int) -> str:
@@ -68,33 +79,49 @@ def parse_share(arg: str, *, chat_id: str = "", chat_type: str = "") -> Optional
             people = tuple(part for part in _ID_SPLIT.split(" ".join(words[index + 1:])) if part)
             item = " ".join(words[:index]).strip()
             if item and people:
-                return ShareRequest(item, PEOPLE, people=people)
+                return ShareRequest(item, PEOPLE, people=people, kind=kind)
     # @id ... : the platform's own way of naming someone
     if len(words) > 1 and all(word.startswith("@") for word in words[1:]):
         item = words[0]
         people = tuple(word.lstrip("@") for word in words[1:] if word.lstrip("@"))
         if people:
-            return ShareRequest(item, PEOPLE, people=people)
+            return ShareRequest(item, PEOPLE, people=people, kind=kind)
     # group <chat id>: the id follows the word, so the audience is two words long
     if len(words) >= 3 and words[-2].lower() in _GROUP_WORDS:
         item = " ".join(words[:-2]).strip()
         if item:
-            return ShareRequest(item, GROUP, group=words[-1])
+            return ShareRequest(item, GROUP, group=words[-1], kind=kind)
     last = words[-1].lower().lstrip("@")
     if last in _ANYONE_WORDS:
         item = rest(1)
-        return ShareRequest(item, ANYONE) if item else None
+        return ShareRequest(item, ANYONE, kind=kind) if item else None
     if last in _PRIVATE_WORDS:
         item = rest(1)
-        return ShareRequest(item, PRIVATE) if item else None
+        return ShareRequest(item, PRIVATE, kind=kind) if item else None
     if last in _GROUP_WORDS:
         item = rest(1)
         if not item:
             return None
         if in_group and chat_id:
-            return ShareRequest(item, GROUP, group=str(chat_id))
-        return ShareRequest(item, GROUP)  # a group id is required, and the reply asks for it
+            return ShareRequest(item, GROUP, group=str(chat_id), kind=kind)
+        return ShareRequest(item, GROUP, kind=kind)  # a group id is required, and the reply asks for it
     return None
+
+
+def find_item(root: Optional[Path], item: str, kind: str = NOTE):
+    """``(found, candidates)`` for any kind. Only a note is looked up in his memory files.
+
+    A file, a folder and a tool are named by the owner himself: he is naming the thing he means,
+    so there is nothing to resolve and nothing to confirm. A tool must exist, or the grant would
+    do nothing and he would never know.
+    """
+    if kind == NOTE:
+        return find_note(root, item)
+    if kind == TOOL:
+        from tools import schemas
+        from tools.registry import registry
+        return ((item, []) if registry.get_entry(item) is not None else (None, []))
+    return (item, [])
 
 
 def find_note(root: Optional[Path], item: str):
@@ -121,8 +148,16 @@ def find_note(root: Optional[Path], item: str):
     return None, (exact or hits)
 
 
+_KIND_LABELS = {NOTE: "النوتة", FILE: "الملف", FOLDER: "الفولدر", TOOL: "الأداة"}
+
+
 def _describe(request: ShareRequest, note, *, chat_id: str) -> str:
-    title = (getattr(note, "title", "") or getattr(note, "id", "")) if note is not None else request.item
+    if request.kind != NOTE and not hasattr(note, "title"):
+        title = str(note)
+    else:
+        title = (getattr(note, "title", "") or getattr(note, "id", "")) if note is not None else request.item
+    if request.kind != NOTE:
+        title = f"{_KIND_LABELS.get(request.kind, 'الحاجة')} «{title}»"
     if request.scope == ANYONE:
         return f"تمام — «{title}» بقت متاحة لأي حد يسأل عنها."
     if request.scope == PEOPLE:
@@ -147,19 +182,20 @@ def handle_share(arg: str, *, role: str, source, memory_root: Optional[Path],
         return USAGE
     if request.scope == GROUP and not request.group:
         return "قولي الجروب: /share <الحاجة> group <chat id>."
-    note, candidates = find_note(memory_root, request.item)
-    if note is None:
+    found, candidates = find_item(memory_root, request.item, request.kind)
+    if found is None:
         if not candidates:
             return NOTHING_THERE
         names = "، ".join(sorted({(c.title or c.id) for c in candidates})[:5])
         return f"فيه أكتر من حاجة بالاسم ده: {names}. حدد أكتر."
-    item_id = getattr(note, "id", "") or request.item
+    item_id = getattr(found, "id", "") or str(found)
+    kind = request.kind
     if request.scope == ANYONE:
-        store.share_with_anyone(item_id)
+        store.share_with_anyone(item_id, kind)
     elif request.scope == PEOPLE:
-        store.share_with_people(item_id, request.people)
+        store.share_with_people(item_id, request.people, kind)
     elif request.scope == GROUP:
-        store.share_with_group(item_id, request.group)
+        store.share_with_group(item_id, request.group, kind)
     else:
-        store.make_private(item_id)
-    return _describe(request, note, chat_id=chat_id)
+        store.make_private(item_id, kind)
+    return _describe(request, found, chat_id=chat_id)

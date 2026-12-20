@@ -430,7 +430,23 @@ class GatewayTurnMixin(GatewayBackgroundMixin, GatewayTurnPrepareMixin, GatewayT
         disabled = parse_config_string_list((user_config.get("agent") or {}).get("disabled_toolsets")) or None
         if role is None:
             role = self._turn_role(user_config, source, platform_key)
-        return toolsets_for_turn(role, enabled, disabled)
+        granted = self._granted_tools(user_config, platform_key, source, role)
+        return toolsets_for_turn(role, enabled, disabled, granted_tools=granted)
+
+    def _granted_tools(self, user_config: dict, platform_key: str, source: SessionSource, role: str) -> list[str]:
+        """The tools the owner granted this speaker by name (a tool grant is its own grant)."""
+        if role == "owner":
+            return []
+        try:
+            from gateway.guest_tier import granted_tools_for, owner_space
+            from gateway.sharing import SharingStore
+            space = owner_space(user_config, platform_key)
+            if space is None:
+                return []
+            return granted_tools_for(SharingStore(space.root), str(getattr(source, "user_id", "") or ""))
+        except Exception:
+            logger.debug("tool grant lookup failed for %s", getattr(source, "user_id", ""), exc_info=True)
+            return []
 
 
     def _mcp_reload_refresh_cached_agents(self, multiplex: bool, profile, *, notice: str | None = None) -> None:

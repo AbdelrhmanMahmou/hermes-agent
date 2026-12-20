@@ -3987,20 +3987,26 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         from gateway.platforms.base_auto_tts import synthesize_auto_tts
         return await synthesize_auto_tts(self, text_content, source, build_auto_tts_output_path)
 
-    def _reply_scope(self, source) -> UserScope:
-        """The speaker's own space, resolved the way the turn resolves it.
+    def _reply_scope(self, source):
+        """``(the speaker's space, the sharing store to consult, whether they are the owner)``.
 
         The owner's handles come from the configuration (``HERMES_OWNER_ID`` and the home channel),
-        so the owner keeps his own space here even on an install that never set the env var.
+        so the owner keeps his own space here even on an install that never set the env var. The
+        grants always live in the OWNER's space: a guest's read is judged by his grants, not by
+        anything in the guest's own (empty) store.
         """
-        from gateway.guest_tier import identity_for_source
+        from gateway.guest_tier import identity_for_source, owner_space
         try:
             from gateway.run import _load_gateway_config, _platform_config_key
             config = _load_gateway_config()
             platform_key = _platform_config_key(source.platform)
         except Exception:
             config, platform_key = {}, str(getattr(source, "platform", "") or "")
-        return UserScope(identity_for_source(source, config, platform_key))
+        identity = identity_for_source(source, config, platform_key)
+        scope = UserScope(identity)
+        owner = owner_space(config, platform_key)
+        store = SharingStore(owner.root if owner is not None else scope.root)
+        return scope, store, identity.role == "owner"
 
     def _project_record_root(self) -> Optional[Path]:
         """The checkout whose comments/ folder documents this project, when there is one."""
@@ -4030,7 +4036,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         text = getattr(event, "text", "") or ""
         # Every durable read is scoped to the speaker; a refusal narrows the context, never widens it.
         # Scoped reads: a refusal is a silent miss for the asker and a log line for the owner.
-        scope = self._reply_scope(event.source)
+        scope, sharing_store, viewer_is_owner = self._reply_scope(event.source)
         memory_dir = scope.probe("memory")
         if memory_dir is None and scope.identity.role != BLOCKED:
             # No memory space of their own: a note the owner shared with them, or with this group,
@@ -4044,7 +4050,8 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         context = assemble_reply_context(
             query=text, turns=self._reply_turns(chat_id), busy=busy,
             memory=memory_dir, project=project_dir or None,
-            sharing=SharingStore(scope.root), viewer_id=scope.identity.user_id,
+            sharing=sharing_store, viewer_id=scope.identity.user_id,
+            viewer_is_owner=viewer_is_owner,
             group_id=str(group_id) if group_id else None)
         register, why = await decide_reply_register(
             turns=self._reply_turns(chat_id), current_text=text, message_type=form, busy=busy,
