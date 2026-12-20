@@ -90,11 +90,16 @@ def step_migrate_config() -> dict:
 
     stamp_missing_config()  # a missing config.yaml reads as current below
     stamp, latest_ver = read_config_version_stamp()
+    # ``None`` is not version 0: the stamp reader documents it as current-schema content that was
+    # never stamped (a hand-written file, or one a targeted writer made), and the migration pass
+    # itself applies the floor only to an explicit version. Coercing it to 0 refused those configs
+    # with "predates version 12" and skipped every migration they were due.
+    has_explicit_version = stamp is not None
     current_ver = 0 if stamp is None else stamp
     if not migration_due(current_ver, latest_ver):
         return {"ok": True, "skipped": "up-to-date"}
     adopt = stamp is None and (agent_browser_env_pending() or pending_lsp_defaults(read_raw_config_readonly()))
-    if current_ver < SUPPORT_FLOOR_VERSION and not adopt:
+    if has_explicit_version and current_ver < SUPPORT_FLOOR_VERSION and not adopt:
         # migrate_config() refuses sub-floor configs and leaves the file
         # untouched; warn instead of failing the boot. An unstamped config is
         # left alone unless it needs browser adoption or the one-time LSP reset.
