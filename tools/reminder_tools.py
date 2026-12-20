@@ -1,12 +1,17 @@
-"""``reminder``: a timer, or prayer-time nudges, in the speaker's own space.
+"""``reminder``: a timer, a rule, or prayer-time nudges, in the speaker's own space.
 
 Every record is written into the speaker's own ``utility`` store, keyed by the identity the runtime
 exported for this turn (``gateway/user_scope.py``) - never by anything a message body can name - so
 one person's reminders are listed, cancelled and fired only for them. The chat a reminder goes back
 to is the chat it was set from, captured here and never taken from an argument.
 
+A reminder belongs to the speaker's zone, not the installation's: their own stated zone is stored
+with the reminder, and a wall clock is refused rather than read in someone else's time. A rule
+(daily, weekly, weekdays, every N days) is stored as the rule, so the next occurrence is derived
+after every fire and after every restart.
+
 The gateway's reminder tick (``reminders.engine``) does the firing, so a reminder survives a
-restart, fires in the speaker's own local time, and says it is late when it fires after the fact.
+restart, fires in the speaker's own local time, and says when it was due if it fires late.
 """
 
 from __future__ import annotations
@@ -21,6 +26,7 @@ from gateway.session_context import get_session_env
 from gateway.user_scope import ScopeRefusal, scope_from_env
 from hermes_time import get_timezone_name
 from reminders import prayer as prayer_plan
+from reminders import schedule as schedule_mod
 from reminders import store as store_mod
 from reminders.parse import WhenError, parse_when, zone_for
 from tools.registry import registry, tool_error
@@ -29,7 +35,9 @@ logger = logging.getLogger(__name__)
 
 _ARABIC = re.compile(r"[\u0600-\u06ff]")
 
-ACTIONS = ("set", "list", "cancel", "prayer_set", "prayer_off", "prayed", "status")
+ACTIONS = ("set", "list", "cancel", "snooze", "dismiss", "prayer_set", "prayer_off", "prayed",
+           "status")
+_RELATIVE = re.compile(r"^\s*in\s", re.IGNORECASE)
 
 
 def _now() -> datetime:
@@ -85,25 +93,53 @@ def _store():
         return None, tool_error(str(err), success=False)
 
 
-def _iso(value: Any) -> str:
-    return str(value or "")
-
-
 def _public(record: dict[str, Any]) -> dict[str, Any]:
     """One reminder as the speaker reads it back."""
+    rule = record.get("repeat") if isinstance(record.get("repeat"), dict) else None
     return {"id": record.get("id"), "kind": record.get("kind"), "text": record.get("text"),
             "due_at": record.get("due_at"), "local_due": record.get("local_due"),
             "timezone": record.get("timezone"), "status": record.get("status"),
-            "late": bool(record.get("late")), "fired_at": record.get("fired_at")}
+            "late": bool(record.get("late")), "fired_at": record.get("fired_at"),
+            "repeat": ({"kind": rule["kind"], "time": rule["time"], "days": rule.get("days"),
+                        "every": rule.get("every"), "reads": schedule_mod.describe(rule, "en")} if rule else None)}
+
+
+def _wall_clock_needs_zone(when: str) -> bool:
+    """Whether reading ``when`` depends on knowing where the speaker is.
+
+    A duration ("in 1h") and an ISO timestamp that carries its own offset are absolute; everything
+    else is a wall clock, and a wall clock read in the wrong zone fires at the wrong hour.
+    """
+    text = (when or "").strip()
+    if _RELATIVE.match(text):
+        return False
+    if "T" in text and ("+" in text[text.find("T"):] or text.endswith("Z") or text.endswith("z")):
+        return False
+    return True
+
+
+def _speaker_zone(scope, data: dict[str, Any], asked: str, *, wall_clock: bool) -> tuple[str, Optional[str]]:
+    """``(zone, refusal)``: the speaker's own zone, or a refusal naming what is missing."""
+    asked = str(asked or "").strip()
+    if asked:
+        try:
+            return zone_for(asked).key, None
+        except WhenError as err:
+            return "", str(err)
+    stored = str(data.get("timezone") or "").strip()
+    if stored:
+        return stored, None
+    if scope.identity.role == "owner" or not wall_clock:
+        # The owner's profile zone IS theirs; for an absolute moment the zone only frames the text.
+        return _default_zone(), None
+    return "", ("محتاج أعرف توقيتك عشان أظبط التذكير صح: ابعت زي Africa/Cairo، "
+                "أو قولي المدة زي 'in 1h'.")
 
 
 def _set(args: dict[str, Any]) -> str:
     text = str(args.get("text") or "").strip()
     when = str(args.get("when") or "").strip()
-    if not text:
-        return tool_error("محتاج تقولي أفكرك بإيه.", success=False)
-    if not when:
-        return tool_error("محتاج وقت: زي 'in 30m' أو '21:30' أو 'tomorrow 08:00'.", success=False)
+    repeat = args.get("repeat")
     store, refusal = _store()
     if refusal is not None:
         return refusal
@@ -112,34 +148,29 @@ def _set(args: dict[str, Any]) -> str:
         return tool_error("التذكير محتاج محادثة أوصل فيها (واتساب/تليجرام/الديسكتوب).", success=False)
     scope = _scope()
     data = store.load()
-    asked_zone = str(args.get("timezone") or "").strip()
-    zone_name = asked_zone or data.get("timezone") or _default_zone()
-    inherited = not asked_zone and not data.get("timezone") and scope.identity.role != "owner"
+    zone, zone_refusal = _speaker_zone(scope, data, args.get("timezone") or "",
+                                       wall_clock=bool(repeat) or _wall_clock_needs_zone(when))
+    if zone_refusal:
+        return tool_error(zone_refusal, success=False)
     now = _now()
     try:
-        due = parse_when(when, zone_for(zone_name), now)
-    except WhenError as err:
-        return tool_error(str(err), success=False)
-    if due.at <= now - timedelta(seconds=60):
-        return tool_error("الوقت ده عدّى. ابعت وقت جاي.", success=False)
-    record = {
-        "id": store_mod.new_id(), "kind": "timer", "text": text,
-        "language": _language(args.get("language") or "", text),
-        "due_at": due.utc_iso, "local_due": due.local_iso, "timezone": due.zone,
-        "status": store_mod.PENDING, "created_at": now.isoformat(), "attempts": 0,
-        "route": route, "identity": _identity(scope),
-    }
+        record = schedule_mod.build_record(
+            text=text, zone=zone, route=route, identity=_identity(scope), now=now,
+            when=when, repeat=repeat, language=_language(args.get("language") or "", text))
+    except (schedule_mod.SpecRefused, WhenError) as err:
+        missing = getattr(err, "missing", ())
+        return tool_error(str(err) + (f" (ناقص: {', '.join(missing)})" if missing else ""), success=False)
     data["identity"] = _identity(scope)
-    data["timezone"] = due.zone
+    data["timezone"] = zone
     data.setdefault("reminders", []).append(record)
     store.save(data)
-    note = due.note
-    if inherited:
-        note = (note + " " if note else "") + (
-            f"اتحسب على توقيت {due.zone}؛ لو انت في مكان تاني ابعت التوقيت وأنا أعدله.")
-    return json.dumps({"success": True, "reminder_id": record["id"], "due_at": record["due_at"],
-                       "local_due": record["local_due"], "timezone": record["timezone"],
-                       "note": note}, ensure_ascii=False)
+    payload = {"success": True, "reminder_id": record["id"], "due_at": record["due_at"],
+               "local_due": record["local_due"], "timezone": record["timezone"],
+               "note": record.get("note") or ""}
+    if record.get("repeat"):
+        payload["repeat"] = {"kind": record["repeat"]["kind"], "time": record["repeat"]["time"],
+                             "reads": schedule_mod.describe(record["repeat"], _language(args.get("language") or "", text))}
+    return json.dumps(payload, ensure_ascii=False)
 
 
 def _list(args: dict[str, Any]) -> str:
@@ -147,10 +178,10 @@ def _list(args: dict[str, Any]) -> str:
     if refusal is not None:
         return refusal
     data = store.load()
-    pending = sorted(store_mod.pending(data), key=lambda record: _iso(record.get("due_at")))
+    pending = sorted(store_mod.pending(data), key=lambda record: str(record.get("due_at")))
     done = [record for record in data.get("reminders") or []
-            if record.get("status") in (store_mod.FIRED, store_mod.CANCELLED, store_mod.FAILED)]
-    done = sorted(done, key=lambda record: _iso(record.get("fired_at") or record.get("due_at")))[-5:]
+            if record.get("status") in (store_mod.FIRED, store_mod.CANCELLED, store_mod.FAILED, store_mod.EXPIRED)]
+    done = sorted(done, key=lambda record: str(record.get("fired_at") or record.get("due_at")))[-5:]
     payload = {"success": True, "timezone": data.get("timezone"),
                "pending": [_public(record) for record in pending],
                "recent": [_public(record) for record in done] if args.get("include_done") else []}
@@ -159,6 +190,18 @@ def _list(args: dict[str, Any]) -> str:
         payload["prayer"] = {key: plan.get(key) for key in
                              ("enabled", "city", "timezone", "method", "lead_minutes", "follow_up_minutes", "language")}
     return json.dumps(payload, ensure_ascii=False)
+
+
+def _find(data: dict[str, Any], reminder_id: str) -> Optional[dict[str, Any]]:
+    """The named reminder, or the one that most recently came due, for a bare "snooze"."""
+    reminders = data.get("reminders") or []
+    if reminder_id:
+        return next((record for record in reminders if record.get("id") == reminder_id), None)
+    timers = [record for record in reminders
+              if record.get("kind") == "timer" and record.get("status") in (store_mod.FIRED, store_mod.PENDING)]
+    if not timers:
+        return None
+    return max(timers, key=lambda record: str(record.get("fired_at") or record.get("due_at")))
 
 
 def _cancel(args: dict[str, Any]) -> str:
@@ -173,6 +216,63 @@ def _cancel(args: dict[str, Any]) -> str:
     if not cancelled:
         return tool_error("مفيش تذكير بالرقم ده.", success=False)
     return json.dumps({"success": True, "cancelled": reminder_id}, ensure_ascii=False)
+
+
+def _snooze(args: dict[str, Any]) -> str:
+    """Push a reminder back by a stated interval, or to a stated time."""
+    store, refusal = _store()
+    if refusal is not None:
+        return refusal
+    when = str(args.get("when") or "").strip() or "in 10m"
+    now = _now()
+    scope = _scope()
+    with store.edit() as data:
+        target = _find(data, str(args.get("reminder_id") or "").strip())
+        if target is None:
+            return tool_error("مفيش تذكير أأجله.", success=False)
+        zone, zone_refusal = _speaker_zone(scope, data, args.get("timezone") or "",
+                                           wall_clock=_wall_clock_needs_zone(when))
+        if zone_refusal:
+            return tool_error(zone_refusal, success=False)
+        try:
+            due = parse_when(when, zone_for(zone), now)
+        except WhenError as err:
+            return tool_error(str(err), success=False)
+        if due.at <= now - timedelta(seconds=60):
+            return tool_error("الوقت ده عدّى. ابعت وقت جاي.", success=False)
+        current = target.get("due_at")
+        if target.get("status") == store_mod.PENDING and current:
+            try:
+                if due.at <= datetime.fromisoformat(str(current)):
+                    return tool_error("التذكير ده معاده بعد كده أصلاً؛ التأجيل بيأخره مش بيقدّمه.", success=False)
+            except (TypeError, ValueError):
+                pass
+        target["due_at"] = due.utc_iso
+        target["local_due"] = due.local_iso
+        target["timezone"] = due.zone
+        target["status"] = store_mod.PENDING
+        target["attempts"] = 0
+        target.pop("fired_at", None)
+        target["snoozed_at"] = now.isoformat()
+        answer = {"success": True, "reminder_id": target["id"], "due_at": target["due_at"],
+                  "local_due": target["local_due"], "timezone": target["timezone"],
+                  "repeat": bool(target.get("repeat"))}
+    return json.dumps(answer, ensure_ascii=False)
+
+
+def _dismiss(args: dict[str, Any]) -> str:
+    """Done with it: cancelled for a one-shot, and the whole series for a rule."""
+    store, refusal = _store()
+    if refusal is not None:
+        return refusal
+    with store.edit() as data:
+        target = _find(data, str(args.get("reminder_id") or "").strip())
+        if target is None:
+            return tool_error("مفيش تذكير بالرقم ده.", success=False)
+        target["status"] = store_mod.CANCELLED
+        target["cancelled_at"] = _now().isoformat()
+        answer = {"success": True, "dismissed": target["id"], "repeat": bool(target.get("repeat"))}
+    return json.dumps(answer, ensure_ascii=False)
 
 
 def _prayer_set(args: dict[str, Any]) -> str:
@@ -257,12 +357,12 @@ def _prayed(args: dict[str, Any]) -> str:
             data.setdefault("prayer_log", []).append(entry)
         for record in store_mod.pending(data):
             if (record.get("kind") == "prayer" and record.get("phase") == "followup"
-                    and record.get("prayer") == name and record.get("day") == entry["day"]):
+                    and record.get("prayer") == name and record.get("day") == day):
                 record["status"] = store_mod.FIRED
                 record["fired_at"] = now.isoformat()
                 record["skipped"] = "already recorded"
         total = sum(1 for saved in data["prayer_log"]
-                    if saved.get("day") == entry["day"] and saved.get("prayer") == name)
+                    if saved.get("day") == day and saved.get("prayer") == name)
     return json.dumps({"success": True, "recorded": entry, "already_recorded": bool(existing),
                        "times_this_prayer_today": total}, ensure_ascii=False)
 
@@ -293,6 +393,10 @@ def _status(args: dict[str, Any]) -> str:
         return refusal
     data = store.load()
     plan = data.get("prayer") or {}
+    try:
+        today = _now().astimezone(zone_for(data.get("timezone") or _default_zone())).date().isoformat()
+    except WhenError:
+        today = ""
     return json.dumps({
         "success": True,
         "timezone": data.get("timezone") or _default_zone(),
@@ -300,12 +404,12 @@ def _status(args: dict[str, Any]) -> str:
         "prayer": ({key: plan.get(key) for key in
                     ("enabled", "city", "timezone", "method", "lead_minutes", "follow_up_minutes")} if plan else None),
         "prayed_today": sorted({entry.get("prayer") for entry in data.get("prayer_log") or []
-                                if entry.get("day") == _now().astimezone(zone_for(data.get("timezone") or _default_zone())).date().isoformat()}),
+                                if entry.get("day") == today}),
     }, ensure_ascii=False)
 
 
-_HANDLERS = {"set": _set, "list": _list, "cancel": _cancel, "prayer_set": _prayer_set,
-             "prayer_off": _prayer_off, "prayed": _prayed, "status": _status}
+_HANDLERS = {"set": _set, "list": _list, "cancel": _cancel, "snooze": _snooze, "dismiss": _dismiss,
+             "prayer_set": _prayer_set, "prayer_off": _prayer_off, "prayed": _prayed, "status": _status}
 
 
 def reminder_tool(action: str = "", **args: Any) -> str:
@@ -321,9 +425,11 @@ REMINDER_SCHEMA: dict[str, Any] = {
     "name": "reminder",
     "description": """Reminders and prayer nudges for the person in this conversation.
 
-'set' with 'when' ("in 30m", "21:30", "tomorrow 08:00", or an ISO timestamp) and 'text' reminds them
-once, in their own time zone, into this chat - and says it is late if it fires after the bot was off.
-'list' / 'cancel' manage theirs; 'prayer_set' (their city, or latitude+longitude) nudges before each
+'set' with 'when' ("in 30m", "21:30", "tomorrow 08:00", or an ISO timestamp) or with 'repeat'
+({"kind": "daily"|"weekly"|"weekdays"|"every_days", "time": "HH:MM", "days": [...], "every": N})
+reminds them, in their own time zone, into this chat - and says when it was due if it fires late
+after the bot was off. 'list' / 'cancel' manage theirs; 'snooze' pushes one back by an interval;
+'dismiss' is done with it. 'prayer_set' (their city, or latitude+longitude) nudges before each
 adhan and asks after it; 'prayed' records that they prayed; 'prayer_off' stops the nudges.
 Each person's reminders are theirs alone.""",
     "parameters": {
@@ -331,9 +437,20 @@ Each person's reminders are theirs alone.""",
         "properties": {
             "action": {"type": "string", "enum": list(ACTIONS)},
             "text": {"type": "string", "description": "set: what to remind them of."},
-            "when": {"type": "string", "description": "set: 'in 30m', '21:30', 'tomorrow 08:00', or an ISO timestamp."},
-            "timezone": {"type": "string", "description": "IANA zone for a naive time; remembered for next time."},
-            "reminder_id": {"type": "string", "description": "cancel: the id from 'list'."},
+            "when": {"type": "string", "description": "set/snooze: 'in 30m', '21:30', 'tomorrow 08:00', or an ISO timestamp."},
+            "repeat": {
+                "type": "object",
+                "description": "set: a rule instead of a single moment.",
+                "properties": {
+                    "kind": {"type": "string", "enum": ["daily", "weekly", "weekdays", "every_days"]},
+                    "time": {"type": "string", "description": "HH:MM, their local time."},
+                    "days": {"type": "array", "items": {"type": "string"}, "description": "weekly: mon..sun."},
+                    "every": {"type": "integer", "description": "every_days: number of days."},
+                    "anchor": {"type": "string", "description": "every_days: YYYY-MM-DD to count from."},
+                },
+            },
+            "timezone": {"type": "string", "description": "IANA zone; remembered as theirs."},
+            "reminder_id": {"type": "string", "description": "cancel/snooze/dismiss: the id from 'list'."},
             "city": {"type": "string", "description": "prayer_set: e.g. cairo, alexandria, riyadh."},
             "method": {"type": "string", "description": "prayer_set: egyptian, mwl, isna, umm_al_qura, karachi."},
             "latitude": {"type": "number", "description": "prayer_set: when the city is not a preset."},

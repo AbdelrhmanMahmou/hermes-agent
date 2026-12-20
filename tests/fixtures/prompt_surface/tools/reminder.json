@@ -8,6 +8,8 @@
           "set",
           "list",
           "cancel",
+          "snooze",
+          "dismiss",
           "prayer_set",
           "prayer_off",
           "prayed",
@@ -52,19 +54,54 @@
         "type": "string"
       },
       "reminder_id": {
-        "description": "cancel: the id from 'list'.",
+        "description": "cancel/snooze/dismiss: the id from 'list'.",
         "type": "string"
+      },
+      "repeat": {
+        "description": "set: a rule instead of a single moment.",
+        "properties": {
+          "anchor": {
+            "description": "every_days: YYYY-MM-DD to count from.",
+            "type": "string"
+          },
+          "days": {
+            "description": "weekly: mon..sun.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "every": {
+            "description": "every_days: number of days.",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "daily",
+              "weekly",
+              "weekdays",
+              "every_days"
+            ],
+            "type": "string"
+          },
+          "time": {
+            "description": "HH:MM, their local time.",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
       },
       "text": {
         "description": "set: what to remind them of.",
         "type": "string"
       },
       "timezone": {
-        "description": "IANA zone for a naive time; remembered for next time.",
+        "description": "IANA zone; remembered as theirs.",
         "type": "string"
       },
       "when": {
-        "description": "set: 'in 30m', '21:30', 'tomorrow 08:00', or an ISO timestamp.",
+        "description": "set/snooze: 'in 30m', '21:30', 'tomorrow 08:00', or an ISO timestamp.",
         "type": "string"
       }
     },

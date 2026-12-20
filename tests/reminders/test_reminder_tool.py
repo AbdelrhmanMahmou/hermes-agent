@@ -39,10 +39,23 @@ def test_a_guest_sets_a_timer_and_it_is_theirs(speaker):
     assert [item["text"] for item in listed["pending"]] == ["اتصل بأمك"]
 
 
-def test_a_guests_naive_time_says_which_zone_it_used(speaker):
+def test_a_guest_wall_clock_with_no_zone_is_refused_not_read_in_the_installations_zone(speaker):
     answer = _call(action="set", text="اتصل بأمك", when="21:30")
 
-    assert "Africa/Cairo" in answer["note"]
+    assert "error" in answer and "Africa/Cairo" in answer["error"]
+
+
+def test_a_guests_stated_zone_is_remembered_and_used_from_then_on(speaker):
+    assert _call(action="set", text="اتصل بأمك", when="21:30", timezone="Africa/Cairo")["success"] is True
+    second = _call(action="set", text="اتصل بأمك تاني", when="22:00")
+
+    assert second["success"] is True and second["timezone"] == "Africa/Cairo"
+
+
+def test_a_duration_needs_no_zone_at_all(speaker):
+    answer = _call(action="set", text="اسقي الزرع", when="in 10m")
+
+    assert answer["success"] is True
 
 
 def test_the_chat_a_reminder_goes_to_is_never_taken_from_the_arguments(speaker):
@@ -128,3 +141,63 @@ def test_the_guest_utility_tier_hands_a_guest_the_reminder_tool():
     assert "reminder" in UTILITY_TOOLSETS
     assert "reminder" in toolsets_for_role("guest")
     assert toolsets_for_role("owner") is None  # None = unrestricted, () = no tools
+
+
+def test_a_repeat_without_a_zone_is_refused_for_a_guest(speaker):
+    answer = _call(action="set", text="اشرب مية", repeat={"kind": "daily", "time": "07:00"})
+
+    assert "error" in answer and "Africa/Cairo" in answer["error"]
+
+
+def test_a_repeat_becomes_a_rule_he_can_read_back(speaker):
+    answer = _call(action="set", text="اشرب مية", timezone="Africa/Cairo",
+                   repeat={"kind": "daily", "time": "07:00"})
+
+    assert answer["success"] is True
+    assert answer["repeat"]["kind"] == "daily"
+    assert "07:00" in answer["repeat"]["reads"]
+    listed = _call(action="list")
+    assert listed["pending"][0]["repeat"]["kind"] == "daily"
+
+
+def test_an_incomplete_repeat_is_refused_and_names_the_missing_field(speaker):
+    answer = _call(action="set", text="اشرب مية", timezone="Africa/Cairo", repeat={"kind": "weekly"})
+
+    assert "error" in answer
+    assert "time" in answer["error"] and "days" in answer["error"]
+
+
+def test_snooze_pushes_the_reminder_back_by_the_interval_he_says(speaker):
+    created = _call(action="set", text="اسقي الزرع", when="in 10m")
+
+    snoozed = _call(action="snooze", reminder_id=created["reminder_id"], when="in 25m")
+
+    assert snoozed["success"] is True
+    assert snoozed["local_due"] == "2026-12-20T11:25:00+02:00"
+
+
+def test_snooze_without_an_id_takes_the_one_that_just_fired(speaker, tmp_path):
+    created = _call(action="set", text="اسقي الزرع", when="in 10m")
+    sent = []
+    engine_mod.ReminderEngine(root=tmp_path, now_fn=lambda: datetime(2026, 12, 20, 9, 11, tzinfo=UTC),
+                              deliver_fn=lambda route, text: (sent.append(text), (True, None))[1]).tick()
+    assert sent
+
+    snoozed = _call(action="snooze", when="in 10m")
+
+    assert snoozed["success"] is True and snoozed["reminder_id"] == created["reminder_id"]
+
+
+def test_dismiss_is_done_with_it(speaker):
+    created = _call(action="set", text="اسقي الزرع", when="in 10m")
+
+    assert _call(action="dismiss", reminder_id=created["reminder_id"])["success"] is True
+    assert _call(action="list")["pending"] == []
+
+
+def test_snooze_only_pushes_back_never_forward(speaker):
+    created = _call(action="set", text="اسقي الزرع", when="in 3h")
+
+    refused = _call(action="snooze", reminder_id=created["reminder_id"], when="in 10m")
+
+    assert "error" in refused
