@@ -123,6 +123,11 @@ async def probe(root, base, mode):
             env = hermes_child_env(('PATH', 'LANG', 'TZ', 'TIRITH_ENABLED'))
             env.update(HOME=str(user), USERPROFILE=str(user), HERMES_HOME=str(home), PYTHONPATH=str(root),
                 OPENAI_API_KEY='loopback-only', OPENAI_BASE_URL=url, PYTHONUNBUFFERED='1',
+                # The gateway is fail-closed about who the owner is: with no owner configured every
+                # caller gets the guest tier, a guest gets no shell, and a `terminal` call that
+                # cannot run spawns no process and commits no completion. This fixture's sender is
+                # the owner of its throwaway install, so say so.
+                HERMES_OWNER_ID='fixture-user',
                 GATEWAY_RELAY_URL=f'ws://127.0.0.1:{relay.sockets[0].getsockname()[1]}/relay',
                 GATEWAY_RELAY_PLATFORMS='telegram', GATEWAY_RELAY_BOT_IDS='{"telegram":"fixture-bot"}',
                 GATEWAY_RELAY_ID='fixture-gateway', GATEWAY_RELAY_SECRET='fixture-secret')
