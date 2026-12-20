@@ -36,7 +36,9 @@ def wa_root() -> Path:
     Resolved at call time, not at import: a module constant would freeze the launch profile's
     value, and the environment it reads is the caller's, not the module's.
     """
-    return Path(os.environ.get("HERMES_WA_ROOT") or REPO)  # health: allow HX002 -- a checkout-path override for the vendored CLI, not a behavioural setting; tests point it at a fixture
+    return Path(
+        os.environ.get("HERMES_WA_ROOT") or REPO
+    )  # health: allow HX002 -- a checkout-path override for the vendored CLI, not a behavioural setting; tests point it at a fixture
 
 
 def wa_script() -> Path:
@@ -44,11 +46,20 @@ def wa_script() -> Path:
 
 
 def cli_path() -> Path:
-    return wa_root() / "vendor" / "well-architected" / "packages" / "cli" / "dist" / "cli.js"
+    return (
+        wa_root()
+        / "vendor"
+        / "well-architected"
+        / "packages"
+        / "cli"
+        / "dist"
+        / "cli.js"
+    )
 
 
 def cache_dir() -> Path:
     return REPO / ".well-architected" / "cache" / "route"
+
 
 # A brief is the rule and its decision table, not the whole skill: ~1.2k tokens against ~4.5k.
 BRIEF_BUDGET = 1200
@@ -145,7 +156,11 @@ def route(task: str) -> dict | None:
     body = _cached("plan", key)
     if body is None:
         body = _run(["check", "plan", task, "--json"], ROUTE_TIMEOUT)
-        if not body or body.get("status") not in {"matched", "ambiguous"} or not body.get("skills"):
+        if (
+            not body
+            or body.get("status") not in {"matched", "ambiguous"}
+            or not body.get("skills")
+        ):
             return None
         _remember("plan", key, body)
     return body
@@ -156,7 +171,9 @@ def brief(skill: str, budget: int = BRIEF_BUDGET) -> dict | None:
     key = _key("brief", skill, budget)
     body = _cached("brief", key)
     if body is None:
-        body = _run(["skills", "brief", skill, "--budget", str(budget), "--json"], BRIEF_TIMEOUT)
+        body = _run(
+            ["skills", "brief", skill, "--budget", str(budget), "--json"], BRIEF_TIMEOUT
+        )
         if not body or not body.get("markdown"):
             return None
         _remember("brief", key, body)
@@ -202,11 +219,17 @@ def owner_for(task: str, *, budget: int = BRIEF_BUDGET) -> Owner | None:
         brief_tokens=int(brief_body.get("tokens") or 0),
         full_tokens=int(brief_body.get("full_tokens") or 0),
         plan=plan_path,
-        commands=tuple(_runnable(str(command)) for command in (routed.get("commands") or [])),
+        commands=tuple(
+            _runnable(str(command)) for command in (routed.get("commands") or [])
+        ),
         ambiguous=routed.get("status") == "ambiguous",
     )
 
 
 def _runnable(command: str) -> str:
     """The CLI prints ``wa ...``; from a checkout it is ``python scripts/wa ...``."""
-    return command.replace("wa ", "python scripts/wa ", 1) if command.startswith("wa ") else command
+    return (
+        command.replace("wa ", "python scripts/wa ", 1)
+        if command.startswith("wa ")
+        else command
+    )

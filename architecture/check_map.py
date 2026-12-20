@@ -47,8 +47,19 @@ _RULES: tuple[Rule, ...] = (
     Rule(
         name="injection",
         patterns=(
-            "*.py", "*.ts", "*.tsx", "*.js", "*.jsx", "*.mjs", "*.cjs", "*.php", "*.rb", "*.go",
-            "*.java", "*.cs", "*.sh",
+            "*.py",
+            "*.ts",
+            "*.tsx",
+            "*.js",
+            "*.jsx",
+            "*.mjs",
+            "*.cjs",
+            "*.php",
+            "*.rb",
+            "*.go",
+            "*.java",
+            "*.cs",
+            "*.sh",
         ),
         skill="injection-defense",
         check="injection-scan",
@@ -114,12 +125,22 @@ def matches(changes: list[tuple[str, str]]) -> list[Match]:
     return found
 
 
-def run(changes: list[tuple[str, str]], *, root: Path | None = None, timeout: float = 240.0) -> list[Result]:
+def run(
+    changes: list[tuple[str, str]], *, root: Path | None = None, timeout: float = 240.0
+) -> list[Result]:
     """Run every applicable check; a failing one is the verdict on the change."""
     results: list[Result] = []
     for match in matches(changes):
         body = _run(
-            ["check", "run", match.rule.skill, match.rule.check, "--json", "--", *match.paths],
+            [
+                "check",
+                "run",
+                match.rule.skill,
+                match.rule.check,
+                "--json",
+                "--",
+                *match.paths,
+            ],
             timeout,
         )
         if body is None:
@@ -145,7 +166,9 @@ def run(changes: list[tuple[str, str]], *, root: Path | None = None, timeout: fl
                 check=match.rule.check,
                 ok=ok,
                 findings=findings,
-                detail="" if ok else f"{len(findings)} finding(s) in {', '.join(match.paths)}",
+                detail=""
+                if ok
+                else f"{len(findings)} finding(s) in {', '.join(match.paths)}",
             )
         )
     return results
@@ -158,7 +181,10 @@ def report(results: list[Result]) -> str:
     lines: list[str] = []
     for result in results:
         state = "ok" if result.ok else "failed"
-        lines.append(f"{result.skill}/{result.check}: {state}" + (f" - {result.detail}" if result.detail else ""))
+        lines.append(
+            f"{result.skill}/{result.check}: {state}"
+            + (f" - {result.detail}" if result.detail else "")
+        )
         lines.extend(f"  {finding}" for finding in result.findings)
     return "\n".join(lines)
 

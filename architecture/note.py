@@ -46,7 +46,9 @@ def build(owner: Owner, task: str = "") -> str:
     if owner.checks:
         lines.append("The check decides, not a review of the code:")
         lines.extend(f"  {check.command}" for check in owner.checks)
-        lines.append("A failing check stops the change; fix the finding, then re-run it.")
+        lines.append(
+            "A failing check stops the change; fix the finding, then re-run it."
+        )
     else:
         lines.append(
             "No deterministic check ships with this skill: follow its decisions, and say in the "
@@ -55,7 +57,7 @@ def build(owner: Owner, task: str = "") -> str:
     if owner.plan:
         lines.append(
             f"Multi-step change: bind it to a checked plan before the first edit - "
-            f"`python scripts/wa plan init {owner.plan} --objective \"<what done means>\"`, then "
+            f'`python scripts/wa plan init {owner.plan} --objective "<what done means>"`, then '
             f"`python scripts/wa plan brief {owner.plan}`. The plan is a file, so a compaction does "
             f"not cost the reasoning again, and `python scripts/wa plan check {owner.plan}` runs "
             f"before the push."
@@ -72,5 +74,10 @@ def build(owner: Owner, task: str = "") -> str:
         )
     note = "\n".join(lines)
     if len(note) > MAX_NOTE_CHARS:
-        note = note[:MAX_NOTE_CHARS].rstrip() + "\n[note cut: read the full skill with `python scripts/wa skills brief " + owner.skill + " --budget 3000`]"
+        note = (
+            note[:MAX_NOTE_CHARS].rstrip()
+            + "\n[note cut: read the full skill with `python scripts/wa skills brief "
+            + owner.skill
+            + " --budget 3000`]"
+        )
     return note

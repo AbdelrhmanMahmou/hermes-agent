@@ -29,10 +29,14 @@ class Verdict:
     detail: str = ""
 
 
-def check(*, mode: str = "branch", base: str | None = None, timeout: float = 900.0) -> Verdict:
+def check(
+    *, mode: str = "branch", base: str | None = None, timeout: float = 900.0
+) -> Verdict:
     """Run the configured gate. Not-built is not a failure; a finding is."""
     if not cli_ready():
-        return Verdict(ok=True, ran=False, detail="the framework CLI is not built in this checkout")
+        return Verdict(
+            ok=True, ran=False, detail="the framework CLI is not built in this checkout"
+        )
     args = [sys.executable, str(wa_script()), "gate", "check", "--mode", mode, "--json"]
     if base:
         args += ["--base", base]
@@ -59,7 +63,11 @@ def check(*, mode: str = "branch", base: str | None = None, timeout: float = 900
         body = None
     # The CLI exits 0 in commit mode even when a smoke entry failed, so the report decides, not the
     # exit code: a gate that reads its verdict off the process status is a gate that passes.
-    ok = bool(body.get("ok")) if isinstance(body, dict) and "ok" in body else done.returncode == 0
+    ok = (
+        bool(body.get("ok"))
+        if isinstance(body, dict) and "ok" in body
+        else done.returncode == 0
+    )
     if ok:
         return Verdict(ok=True, ran=True)
     tail = (done.stdout + done.stderr).strip().splitlines()
@@ -70,8 +78,12 @@ def main(argv: list[str] | None = None) -> int:
     """CLI entry for the pre-push path: exit 1 on a finding, 0 when the gate passes or cannot run."""
     import argparse
 
-    parser = argparse.ArgumentParser(prog="python -m architecture.gate", description=__doc__)
-    parser.add_argument("--mode", default="branch", choices=("commit", "branch", "scope"))
+    parser = argparse.ArgumentParser(
+        prog="python -m architecture.gate", description=__doc__
+    )
+    parser.add_argument(
+        "--mode", default="branch", choices=("commit", "branch", "scope")
+    )
     parser.add_argument("--base", default=None, help="base revision for branch mode")
     args = parser.parse_args(argv)
     verdict = check(mode=args.mode, base=args.base)
@@ -79,7 +91,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"architecture.gate: {verdict.detail}")
         return 0
     if not verdict.ok:
-        print("architecture.gate: the framework gate failed\n" + verdict.detail, file=sys.stderr)
+        print(
+            "architecture.gate: the framework gate failed\n" + verdict.detail,
+            file=sys.stderr,
+        )
         return 1
     print("architecture.gate: ok")
     return 0

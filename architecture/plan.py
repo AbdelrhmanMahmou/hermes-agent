@@ -57,4 +57,6 @@ def check(plan_id: str, changed: list[str] | None = None) -> tuple[bool, str]:
     body = _run(args, 30.0)
     if body is None:
         return True, "plan check unavailable"  # a missing CLI is not a failing plan
-    return bool(body.get("ok", True)), str(body.get("summary") or body.get("message") or "")
+    return bool(body.get("ok", True)), str(
+        body.get("summary") or body.get("message") or ""
+    )

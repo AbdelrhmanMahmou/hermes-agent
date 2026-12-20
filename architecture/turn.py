@@ -27,6 +27,11 @@ def note_for_message(text: str) -> str | None:
         if owner is None:
             return None
         return note.build(owner, text)
-    except Exception:  # health: allow BLE001 -- reading a change must never stop it being made
-        logger.warning("architecture: routing failed; the turn runs as it would have", exc_info=True)
+    except (
+        Exception
+    ):  # health: allow BLE001 -- reading a change must never stop it being made
+        logger.warning(
+            "architecture: routing failed; the turn runs as it would have",
+            exc_info=True,
+        )
         return None
