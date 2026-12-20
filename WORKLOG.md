@@ -1,0 +1,99 @@
+# Work log
+
+What changed, newest last, one entry per commit. Reading top to bottom tells you what this
+branch does without opening a diff. Older entries first so the file reads as a history.
+
+---
+
+## 2026-12-20
+
+**Memory carries time, and finds things by meaning.** A fact can expire; a memory is found by
+vector similarity as well as words; results carry the span they came from. `70a36c24`
+
+**The repair pass runs with upstream's housekeeping.** Our memory maintenance is wired into
+the thread upstream already runs, instead of a scheduler of our own. `29f5da85`
+
+**His own words are recorded at the one place that knows who sent them.** Inbound messages
+enter through the pairing gate, so that is where they are written down - not from a summary
+later. `56606864`
+
+**An internal notice is not his words.** System notices and agent chatter no longer land in
+memory as something he said. `51f40756`
+
+**A fact he says again after it expired is true again.** Re-stating an expired fact revives it
+with a new window instead of being ignored as a duplicate. `64aa16da`
+
+**A failed ingest keeps his words.** If writing memory fails, the message stays instead of being
+dropped on the floor. `fc641ceb`
+
+**A trace tree is rendered by span id, not by the printed name.** Two spans can share a name;
+the tree follows identity. `36d55aa9`
+
+**Backlinks are counted in one pass.** 661 ms to 55 ms over 300 notes. `2e3feab6`
+
+**A video engine that refuses to invent what it does not have.** A sentence in, a vertical
+video out, or a refusal naming the missing logo, font or voiceover. `3905e339`
+
+**The video engine becomes a tool Hermes can call.** `video_produce` in its own
+`video_production` toolset, listed in `hermes tools`. `dc30ab4f`
+
+**An asset name stops at the next asset's keyword.** "بلوجو C2Z بصوت التعليق" names a logo and
+a voiceover; it used to read the logo as "C2Z بصوت" and then claim the logo was missing.
+`7d917ba2`
+
+**Motion on every frame, scenes timed by the voiceover.** The card opens, lines arrive one after
+another, the rule draws on, the block slides in; scene boundaries snap to measured onsets.
+`e78d92e2`
+
+**The animation layer is ruff-clean.** No behaviour change. `11fdb894`
+
+**A drawing vocabulary, so elements are drawn rather than placed.** Strokes that extend, arrows
+that reach their target, rules that sweep, bars that grow, rings that close, device outlines
+that trace, ticks, and a number that counts up. `f9629e84`
+
+**The offset check says when it cannot measure.** A flat-envelope voice has no landmark; the
+check now reports that instead of inventing a lag. `e548f6c9`
+
+**A Revideo renderer, and a real render to prove it.** The Pillow ceiling is replaced by a
+TypeScript scene rendered in headless Chromium, where Arabic is shaped by the browser.
+`ad703fbb`
+
+**The Python side of the Revideo renderer.** Spec in, mp4 out, with the voiceover embedded.
+`3334541e`
+
+**The scene length is exact, and the fps mismatch that cut the narration.** The frame generator
+used the spec's 24 fps while the encoder wrote 30, so 26 s of picture played in 20.8 s and the
+audio was cut. At 30 fps both agree. `3f770206`
+
+**The scene library, driven by the spec.** Labelled bars, a counting number, icon rows, a device
+mockup, a rule and an arrow - all from `spec.json`, so a new video is a new spec. `4e5b5e48`
+
+**A download tool that says why it cannot.** `media_download` over yt-dlp (Unlicense), with real
+failure reasons, a cookies path, the version in the result, and file metadata. `ae1a30d9`
+
+**The composition reads at phone size.** Icon rows render (a JSX fragment inside Layout renders
+nothing), labels stop running off the edge, art is scaled for a phone. `71676bd5`
+
+**Fill the frame, one dominant element, and a panel that stays.** Full-width panel, phone-sized
+type, one dominant element per scene, and the bullet dots become drawn chips. `503daa79`
+
+**The narration was never in the file, and now silence fails the render.** The mux had no
+`-map`, so ffmpeg took the renderer's own silent track and dropped the voice: every render so
+far was silent at -91 dB. Fixed, and the finished file is now measured with volumedetect -
+below -50 dB mean fails the render. Measured after the fix: -20.8 dB mean, -4.6 dB max.
+`09b26e18`
+
+**Music under the voice, and a character that moves.** A synthesised bed ducked under the
+narration, loudness-normalised, and a flat vector figure that arrives, breathes, blinks and
+gestures. Measured: -14.5 dB mean, -1.4 dB max. `cb79d924`
+
+**Download: probe first, offer the choices, download the pick.** A numbered menu with the sizes
+the source reports, shortcuts for "best" and a named resolution, and no question when a source
+has one option. `4b295f56`
+
+**A source with no heights still offers its video.** archive.org reports no height; one honest
+"best available" entry instead of an invented resolution. `b6e6e2ef`
+
+**A missing vcodec is unknown, not audio-only.** archive.org omits vcodec, so every video
+format was filtered out as audio. Verified live: 1) mp3, 2) 720p avi 317 MB, 3) 360p mp4
+59 MB, 4) 300p ogv 45 MB. `f9c77f65`
