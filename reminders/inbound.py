@@ -93,10 +93,10 @@ def record_prayer_answer(event: Any, source: Any, now: Optional[datetime] = None
     if answer is None:
         return None
     scope = UserScope(identity_for(source))
-    folder = scope.probe("utility")
-    if folder is None:
+    if not scope.allows("utility"):
         return None
-    store = store_mod.ReminderStore(folder / store_mod.FILE_NAME)
+    # The path, not guard(): a message from someone with no reminders must not create their space.
+    store = store_mod.ReminderStore(scope.root / "utility" / store_mod.FILE_NAME)
     if not store.exists():
         return None
     entry: Optional[dict[str, Any]] = None

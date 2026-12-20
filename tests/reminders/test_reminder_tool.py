@@ -39,6 +39,12 @@ def test_a_guest_sets_a_timer_and_it_is_theirs(speaker):
     assert [item["text"] for item in listed["pending"]] == ["اتصل بأمك"]
 
 
+def test_a_guests_naive_time_says_which_zone_it_used(speaker):
+    answer = _call(action="set", text="اتصل بأمك", when="21:30")
+
+    assert "Africa/Cairo" in answer["note"]
+
+
 def test_the_chat_a_reminder_goes_to_is_never_taken_from_the_arguments(speaker):
     _call(action="set", text="اتصل بأمك", when="in 1h", platform="telegram", chat_id="999", route=ROUTE)
 

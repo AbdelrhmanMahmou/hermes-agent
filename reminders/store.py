@@ -25,11 +25,22 @@ logger = logging.getLogger(__name__)
 FILE_NAME = "reminders.json"
 VERSION = 1
 
-PENDING, FIRED, CANCELLED, FAILED = "pending", "fired", "cancelled", "failed"
+PENDING, FIRED, CANCELLED, FAILED, EXPIRED = "pending", "fired", "cancelled", "failed", "expired"
 
 # One process-wide lock per store path: the gateway's tick and a tool call can meet on the same file.
 _LOCKS: dict[str, threading.Lock] = {}
 _LOCKS_GUARD = threading.Lock()
+
+# A second, cross-process lock: a gateway and a desktop backend can both be ticking the same stores,
+# and a reminder that fires twice is worse than one that fires a minute late.
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-Unix
+    fcntl = None
+try:
+    import msvcrt
+except ImportError:  # pragma: no cover - non-Windows
+    msvcrt = None
 
 
 def _lock_for(path: Path) -> threading.Lock:
@@ -39,6 +50,33 @@ def _lock_for(path: Path) -> threading.Lock:
         if lock is None:
             lock = _LOCKS[key] = threading.Lock()
         return lock
+
+
+@contextlib.contextmanager
+def _file_lock(path: Path):
+    """Hold the store's lock file, so two processes cannot fire or rewrite the same store at once."""
+    lock_path = path.with_suffix(".lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(lock_path, "a+b")
+    try:
+        if fcntl is not None:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        elif msvcrt is not None:  # pragma: no cover - Windows
+            if handle.seek(0, os.SEEK_END) == 0:
+                handle.write(b"\0")
+                handle.flush()
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+        yield
+    finally:
+        try:
+            if fcntl is not None:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            elif msvcrt is not None:  # pragma: no cover - Windows
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        finally:
+            handle.close()
 
 
 def new_id() -> str:
@@ -135,14 +173,14 @@ class ReminderStore:
 
     @contextmanager
     def locked(self) -> Iterator[None]:
-        """Hold this store's lock for a read-modify-write that is not ``edit`` (the tick's pass)."""
-        with _lock_for(self.path):
+        """Hold this store's locks for a read-modify-write that is not ``edit`` (the tick's pass)."""
+        with _lock_for(self.path), _file_lock(self.path):
             yield
 
     @contextmanager
     def edit(self) -> Iterator[dict[str, Any]]:
         """Load, hand over the data, then save it - unless the block raised."""
-        with _lock_for(self.path):
+        with _lock_for(self.path), _file_lock(self.path):
             data = self.load()
             yield data
             self.save(data)

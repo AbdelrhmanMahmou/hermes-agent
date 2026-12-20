@@ -106,7 +106,9 @@ def _set(args: dict[str, Any]) -> str:
         return tool_error("التذكير محتاج محادثة أوصل فيها (واتساب/تليجرام/الديسكتوب).", success=False)
     scope = _scope()
     data = store.load()
-    zone_name = str(args.get("timezone") or "").strip() or data.get("timezone") or _default_zone()
+    asked_zone = str(args.get("timezone") or "").strip()
+    zone_name = asked_zone or data.get("timezone") or _default_zone()
+    inherited = not asked_zone and not data.get("timezone") and scope.identity.role != "owner"
     now = _now()
     try:
         due = parse_when(when, zone_for(zone_name), now)
@@ -125,9 +127,13 @@ def _set(args: dict[str, Any]) -> str:
     data["timezone"] = due.zone
     data.setdefault("reminders", []).append(record)
     store.save(data)
+    note = due.note
+    if inherited:
+        note = (note + " " if note else "") + (
+            f"اتحسب على توقيت {due.zone}؛ لو انت في مكان تاني ابعت التوقيت وأنا أعدله.")
     return json.dumps({"success": True, "reminder_id": record["id"], "due_at": record["due_at"],
                        "local_due": record["local_due"], "timezone": record["timezone"],
-                       "note": due.note}, ensure_ascii=False)
+                       "note": note}, ensure_ascii=False)
 
 
 def _list(args: dict[str, Any]) -> str:
