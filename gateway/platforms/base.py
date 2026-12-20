@@ -23,6 +23,7 @@ from hermes_dir_acl import make_user_dir, unusable_dir_remedy
 from gateway.platforms.base_log_safety import _log_safe_path, describe_proxy_error, env_proxy_for_redaction, safe_proxy_url_for_log, safe_url_for_log
 from gateway.platforms.base_image_sniff import _looks_like_image
 from gateway.platforms.base_media_flags import pad_inline_flags
+from gateway.platforms.voice_intent import copyable_part, infer_reply_register
 from gateway.platforms.base_kanban_media import _kanban_attachment_roots, _kanban_board_db_paths
 from gateway.run_plugin_rewire import snapshot_platform_factories, wire_platform_handlers
 from gateway.runtime_footer import footer_onto_photo_caption, send_footer_unless_captioned
@@ -1752,6 +1753,35 @@ def _lazy_attr(obj: Any, name: str, factory: Callable[[], Any]) -> Any:
 
 _strip_media_directives = _strip_media_tag_directives
 
+
+
+_COPYABLE = re.compile(r"(https?://|www\.|\b\d{4,}\b)")
+
+
+def text_needs_its_own_message(text_content: str) -> bool:
+    """Whether a voice reply still needs a text message of its own.
+
+    Only for what cannot be spoken: a link, a code, a number to copy. The rule is one delivery
+    per reply - a voice note answered with a voice note, not with the same words twice.
+    """
+    return bool(_COPYABLE.search(text_content or ""))
+
+
+def should_send_text_alongside_voice(*, tts_played: bool, text_content: str,
+                                     caption_delivered: bool, voice_only: bool) -> bool:
+    """The single decision: does this reply also go out as text?
+
+    Before this, the text body was always sent and the audio attached after it, so a voice note
+    came back as the same answer twice. Now the reply picks one channel, and text only rides
+    along when it carries something a voice cannot say.
+    """
+    if voice_only or not text_content:
+        return False
+    if not tts_played:
+        return True  # no audio went out: the text is the reply
+    if caption_delivered:
+        return False
+    return text_needs_its_own_message(text_content)
 
 
 class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
@@ -3952,13 +3982,29 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         from gateway.platforms.base_auto_tts import synthesize_auto_tts
         return await synthesize_auto_tts(self, text_content, source, build_auto_tts_output_path)
 
+    def _infer_reply_register(self, event: MessageEvent) -> str:
+        """Voice or text for this reply, inferred from the whole turn (see voice_intent)."""
+        streaks = getattr(self, "_voice_streak_by_chat", None)
+        if streaks is None:
+            streaks = self._voice_streak_by_chat = {}
+        chat_id = event.source.chat_id
+        is_voice_in = getattr(event, "message_type", None) == MessageType.VOICE
+        streak = streaks.get(chat_id, 0)
+        register = infer_reply_register(
+            message_type="voice" if is_voice_in else "text",
+            user_text=getattr(event, "text", "") or "",
+            voice_streak=streak)
+        streaks[chat_id] = streak + 1 if register == "voice" else 0
+        return register
+
     def _wants_auto_tts(self, event: MessageEvent, session_key: str, interrupt_event: asyncio.Event,
                         text_content: str, media_files: list) -> bool:
         """Auto-TTS on voice input (voice-first), gated by /voice or voice.auto_tts; skipped when streaming
         TTS already delivered audio this turn or the reply carries audio (an image or a file still speaks)."""
         generation = getattr(interrupt_event, "_hermes_run_generation", None)
+        register = self._infer_reply_register(event)
         return bool(
-            self._should_auto_tts_for_chat(event.source.chat_id) and event.message_type == MessageType.VOICE
+            self._should_auto_tts_for_chat(event.source.chat_id) and register == "voice"
             and text_content and not any(os.path.splitext(p)[1].lower() in _AUDIO_EXTS for p, _ in media_files)
             and not event.voice_reply_consumed
             and not self._streaming_tts_turn_completed(session_key, generation, event=event))
@@ -3969,8 +4015,11 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         """Play one synthesized TTS file. Returns True when the ORIGINAL reply text rode
         along as a Telegram caption (first file, ≤1024 chars) so the text send is skipped."""
         caption = None
-        if first and self.platform == Platform.TELEGRAM and text_content and text_content[:1024] == text_content:
-            caption = text_content
+        if first and self.platform == Platform.TELEGRAM:
+            # The words were spoken; only a link, path or code rides along as text.
+            copyable = copyable_part(text_content)
+            if copyable and len(copyable) <= 1024:
+                caption = copyable
         tts_result = await self.play_tts(
             chat_id=event.source.chat_id, audio_path=tts_path, caption=caption, metadata=metadata)
         record_delivery(tts_result)
@@ -4319,10 +4368,15 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
                 if text_content or extracted.images or extracted.media_files or extracted.local_files \
                         or _tts_paths or _tts_caption_delivered:
                     self.pause_typing_for_chat(event.source.chat_id)
-                if text_content and not _tts_caption_delivered and not voice_only:
-                    await self._send_final_text(
-                        event, session_key, text_content, _final_thread_metadata,
-                        is_ephemeral_response, _ephemeral_ttl, _record_delivery)
+                if should_send_text_alongside_voice(
+                        tts_played=bool(_tts_paths), text_content=text_content,
+                        caption_delivered=_tts_caption_delivered, voice_only=voice_only):
+                    # A voice reply carries at most the one item a voice cannot say.
+                    _text_body = copyable_part(text_content) if _tts_paths else text_content
+                    if _text_body:
+                        await self._send_final_text(
+                            event, session_key, _text_body, _final_thread_metadata,
+                            is_ephemeral_response, _ephemeral_ttl, _record_delivery)
                 await self._deliver_attachments(
                     event, extracted, _final_thread_metadata,
                     anything_sent=delivery_attempted or _tts_caption_delivered or voice_only,
