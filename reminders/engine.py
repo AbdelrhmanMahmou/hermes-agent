@@ -102,6 +102,12 @@ class ReminderEngine:
         late = seconds_late > self.late_grace
         outcome: dict[str, Any] = {"id": record.get("id"), "kind": record.get("kind"), "late": late}
 
+        if record.get("kind") == "prayer" and seconds_late > prayer_plan.STALE_AFTER_MINUTES * 60:
+            # A prayer nudge hours or days stale is not a reminder any more: drop it, don't replay it.
+            record["status"] = store_mod.EXPIRED
+            record["expired_at"] = now.isoformat()
+            return {**outcome, "delivered": False, "expired": True}
+
         if record.get("kind") == "prayer" and record.get("phase") == "followup" and _already_prayed(record, data):
             record["status"] = store_mod.FIRED
             record["fired_at"] = now.isoformat()

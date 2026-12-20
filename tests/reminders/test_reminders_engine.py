@@ -130,3 +130,25 @@ def test_the_ticker_thread_fires_a_short_timer_end_to_end(tmp_path):
     assert deliveries.sent, "the timer never fired"
     assert "الشاي جاهز" in deliveries.sent[0][1]
     assert store.load()["reminders"][0]["status"] == store_mod.FIRED
+
+
+def test_a_prayer_nudge_from_a_long_outage_is_dropped_not_replayed(tmp_path):
+    store = _store(tmp_path)
+    _armed(store, due_at=NOW - timedelta(hours=5), kind="prayer", phase="nudge", prayer="dhuhr", day="2026-12-20")
+    deliveries = _Deliveries()
+
+    fired = engine_mod.ReminderEngine(root=tmp_path, deliver_fn=deliveries, now_fn=lambda: NOW).tick()
+
+    assert deliveries.sent == []
+    assert fired[0]["expired"] is True
+    assert store.load()["reminders"][0]["status"] == store_mod.EXPIRED
+
+
+def test_a_timer_from_the_same_outage_is_still_delivered_late(tmp_path):
+    store = _store(tmp_path)
+    _armed(store, due_at=NOW - timedelta(hours=5))
+    deliveries = _Deliveries()
+
+    engine_mod.ReminderEngine(root=tmp_path, deliver_fn=deliveries, now_fn=lambda: NOW).tick()
+
+    assert deliveries.sent and "متأخر" in deliveries.sent[0][1]
