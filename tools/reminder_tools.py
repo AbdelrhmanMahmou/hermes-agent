@@ -313,7 +313,7 @@ def reminder_tool(action: str = "", **args: Any) -> str:
 
 REMINDER_SCHEMA: dict[str, Any] = {
     "name": "reminder",
-    "description": """One-shot reminders and prayer-time reminders for the person in this conversation.
+    "description": """Reminders and prayer nudges for the person in this conversation.
 
 'set' with 'when' ("in 30m", "21:30", "tomorrow 08:00", or an ISO timestamp) and 'text' reminds them
 once, in their own time zone, into this chat - and says it is late if it fires after the bot was off.
@@ -347,6 +347,6 @@ registry.register(
     toolset="reminder",
     schema=REMINDER_SCHEMA,
     handler=lambda args, **kw: reminder_tool(**args),
-    description="One-shot reminders and prayer-time reminders, per person, fired in their own time zone.",
+    description="Reminders for this person: one-shot timers and prayer nudges, in their own zone.",
     emoji="⏰",
 )
