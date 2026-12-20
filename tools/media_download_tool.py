@@ -143,7 +143,9 @@ def build_menu(info: dict[str, Any]) -> list[dict[str, Any]]:
     act on is the resolution, so they collapse to one entry each - highest reported size wins
     within a resolution, and the size stays whatever the source said.
     """
-    formats = [fmt for fmt in (info.get("formats") or []) if fmt.get("vcodec") not in (None, "none")]
+    # "none" means audio-only; a missing vcodec is unknown, not absent (archive.org omits it),
+    # and dropping those left a video-only item with an audio-only menu.
+    formats = [fmt for fmt in (info.get("formats") or []) if fmt.get("vcodec") != "none"]
     by_height: dict[int, dict[str, Any]] = {}
     for fmt in formats:
         height = fmt.get("height")
