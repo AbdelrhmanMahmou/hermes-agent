@@ -18,6 +18,7 @@ Usage:
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import tempfile
 import time
@@ -25,6 +26,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Optional
+
+logger = logging.getLogger(__name__)
 
 Check = Callable[[Path], None]
 
@@ -181,6 +184,7 @@ def run_all(*, conn: Optional[sqlite3.Connection] = None, workdir: Optional[Path
                         task.check(Path(base or tmp))
                         status, error = "passed", ""
                     except Exception as exc:  # a broken check is a failed task, not a crashed run
+                        logger.debug("golden_tasks.run_all swallowed an exception", exc_info=True)
                         status, error = "failed", f"{type(exc).__name__}: {exc}"
                     duration_ms = round((time.perf_counter() - t0) * 1000, 3)
                     span.attributes["status"] = status
