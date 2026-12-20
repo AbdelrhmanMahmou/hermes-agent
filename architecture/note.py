@@ -11,21 +11,38 @@ cached per conversation and mutating it would re-key every call of the conversat
 
 from __future__ import annotations
 
+import re
+
 from architecture.route import Owner
+
+# A new project starts from the framework's scaffolder, not from a skill: it lays down the docs,
+# the hooks and the gate and leak configs, so the project is checked against the same rules the
+# existing ones are from its first commit.
+_NEW_PROJECT = re.compile(
+    r"\b(?:new|from scratch|greenfield)\b.{0,24}\b(?:project|service|app|application|repo)\b"
+    r"|\b(?:project|service|app|application)\b.{0,16}\bfrom scratch\b"
+    r"|مشروع جديد|تطبيق جديد|من الصفر|سيرفس جديد",
+    re.IGNORECASE,
+)
 
 # A note is read on the turn it rides, so it stays a note: the brief is already budgeted by the
 # framework, and a brief that arrives longer than this is cut at a paragraph rather than pasted.
 MAX_NOTE_CHARS = 9000
 
 
-def build(owner: Owner) -> str:
+def build(owner: Owner, task: str = "") -> str:
     """The note for one routed change."""
     lines = [
         "ARCHITECTURE - read before any code is written.",
-        f"Owning skill: {owner.skill}"
+        f"Owning skill{' (closest of two)' if owner.ambiguous else ''}: {owner.skill}"
         + (f" ({owner.category})" if owner.category else "")
         + (f". Also routed: {', '.join(owner.also)}." if owner.also else "."),
     ]
+    if task and _NEW_PROJECT.search(task):
+        lines.append(
+            "This is a new project: start it with `python scripts/wa create <name> --yes --dir <path>` "
+            "so it carries the docs, the hooks and the gate configuration from its first commit."
+        )
     if owner.checks:
         lines.append("The check decides, not a review of the code:")
         lines.extend(f"  {check.command}" for check in owner.checks)

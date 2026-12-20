@@ -82,6 +82,10 @@ It lays down the docs, the hooks (secret scan, risky-command block, format-on-ed
 leak configs. The point is that a new project starts with the same rules the existing ones are
 checked against, instead of acquiring them later.
 
+The note carries it: a message that reads as a new project ("build a new service from scratch", "مشروع
+جديد") gets the `wa create` line above its skill, because the scaffold is the first decision and it
+is cheaper than adding the hooks and configs after the fact.
+
 ## 5. The references are read on demand
 
 `vendor/well-architected/references/` holds 57 long-form chapters, one behind each rule. They are

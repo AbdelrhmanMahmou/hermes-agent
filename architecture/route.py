@@ -64,6 +64,7 @@ class Owner:
     full_tokens: int = 0
     plan: str | None = None
     commands: tuple[str, ...] = field(default_factory=tuple)
+    ambiguous: bool = False
 
 
 def cli_ready() -> bool:
@@ -129,7 +130,7 @@ def route(task: str) -> dict | None:
     body = _cached("plan", key)
     if body is None:
         body = _run(["check", "plan", task, "--json"], ROUTE_TIMEOUT)
-        if not body or body.get("status") != "matched" or not body.get("skills"):
+        if not body or body.get("status") not in {"matched", "ambiguous"} or not body.get("skills"):
             return None
         _remember("plan", key, body)
     return body
@@ -187,6 +188,7 @@ def owner_for(task: str, *, budget: int = BRIEF_BUDGET) -> Owner | None:
         full_tokens=int(brief_body.get("full_tokens") or 0),
         plan=plan_path,
         commands=tuple(_runnable(str(command)) for command in (routed.get("commands") or [])),
+        ambiguous=routed.get("status") == "ambiguous",
     )
 
 
