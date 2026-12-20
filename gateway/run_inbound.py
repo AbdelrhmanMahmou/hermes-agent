@@ -256,6 +256,15 @@ class GatewayInboundMixin(
             if not getattr(event, "_bot_loop_admitted", False) and not (
                     self._admit_bot_message_for_source(source) and self._admit_bot_chain(event)):
                 return None
+            # The first message from his own home chat records the owner, so an install cannot sit
+            # in the fail-closed state (everybody a guest) by accident. A stranger is not in that
+            # chat, and a group message never counts.
+            try:
+                from gateway.owner_bootstrap import record_owner_from_home
+                from gateway.run import _platform_config_key
+                record_owner_from_home(source, _config, _platform_config_key(source.platform))
+            except Exception:
+                logger.debug("owner bootstrap check failed", exc_info=True)
             # Past this point the sender is authorized and the message is going to a turn: the one
             # place where his own words are both identified and about to be used.
             self._remember_owner_words(event, source, is_internal=is_internal)

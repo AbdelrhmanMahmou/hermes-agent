@@ -1697,8 +1697,19 @@ class GatewayStartupMixin:
             # diagnostic snapshot once, instead of flushing at each return.
             await self._start_flush_runtime_status()
 
+    def _start_warn_when_no_owner(self) -> None:
+        """Say plainly at boot when nobody is the owner: every caller then gets the guest tier."""
+        try:
+            from gateway.owner_bootstrap import no_owner_warning
+            warning = no_owner_warning(self._load_gateway_config() if hasattr(self, "_load_gateway_config") else None)
+        except Exception:
+            return
+        if warning:
+            logger.warning(warning)
+
     async def _start_impl(self) -> bool:
         logger.info("Starting Hermes Gateway...")
+        self._start_warn_when_no_owner()
         await self._note_boot_platform_signature()  # before boot builds adapters from the config it read
         self._start_install_faulthandler()
         await self._start_log_startup_environment()
