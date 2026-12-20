@@ -188,8 +188,8 @@ def default_conn() -> Optional[sqlite3.Connection]:
         with _OWNED_LOCK:
             _OWNED.add(id(conn))
         return conn
-    except Exception as exc:  # a tracing backend must never be able to fail a turn
-        logger.debug("tracing connection unavailable: %s", exc)
+    except Exception:  # a tracing backend must never be able to fail a turn
+        logger.debug("tracing connection unavailable", exc_info=True)
         return None
 
 
