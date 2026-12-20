@@ -45,6 +45,7 @@ _HERMES_CORE_TOOLS = [
     "clarify",
     "execute_code", "delegate_task",
     "cronjob_manage",
+    "reminder",
     "kanban_show", "kanban_list",
     "kanban_complete", "kanban_block", "kanban_request_review",
     "kanban_request_changes",
@@ -135,6 +136,11 @@ TOOLSETS = {
         "Cronjob management tool - create, list, update, pause, resume, remove, and "
         "trigger scheduled tasks",
         ["cronjob_manage"],
+    ),
+    "reminder": _ts(
+        "One-shot reminders and prayer-time reminders for the person in the conversation, "
+        "fired in their own time zone",
+        ["reminder"],
     ),
     "file": _ts(
         "File manipulation tools: read, write, patch (with fuzzy matching), and "
