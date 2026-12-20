@@ -214,6 +214,14 @@ def produce(
     return report
 
 
+def voiceover_seconds(path: Path, count: int) -> list[float]:
+    """How long each of *count* cards should stay, measured from the recording itself."""
+    samples, rate = audio.read_wav(Path(path))
+    if rate <= 0 or samples.size == 0:
+        return []
+    return sync.segment_seconds(audio.onsets(samples, rate), samples.size / float(rate), count)
+
+
 def measure_voice_offset(spec: VideoSpec, final_audio: Path) -> float:
     """How far the voice moved between the file he gave us and the finished mix, in seconds.
 

@@ -108,3 +108,33 @@ def measure_offset(audio_env: np.ndarray, video_env: np.ndarray, *, hop: float =
         if score > best_score:
             best_lag, best_score = lag, score
     return {"lag_seconds": round(best_lag * hop, 3), "score": round(best_score, 4)}
+
+
+def segment_seconds(onsets: Sequence[float], total: float, count: int, *,
+                    min_seconds: float = 0.8) -> list[float]:
+    """Split a voiceover into *count* segments, every boundary snapped to a measured onset.
+
+    An even split ignores the narration: it cuts a sentence in the middle when the speaker
+    paused late. The boundaries here start from even splits and move to the nearest onset
+    inside a window, which keeps the cut on a breath instead of inside a word.
+    """
+    total = float(total)
+    count = int(count)
+    if count <= 0 or total <= 0:
+        return []
+    if count == 1:
+        return [round(total, 3)]
+    candidates = sorted(float(value) for value in onsets if 0.0 < float(value) < total)
+    window = total / (2.0 * count)
+    bounds = [0.0]
+    for index in range(1, count):
+        target = total * index / count
+        near = [value for value in candidates if abs(value - target) <= window]
+        snapped = min(near, key=lambda value: abs(value - target)) if near else target
+        if snapped - bounds[-1] < min_seconds:
+            snapped = bounds[-1] + min_seconds
+        bounds.append(snapped)
+    if total - bounds[-1] < min_seconds:  # the last card keeps a beat of its own
+        bounds[-1] = max(bounds[-2] + min_seconds, total - min_seconds)
+    bounds.append(total)
+    return [round(bounds[index + 1] - bounds[index], 3) for index in range(count)]

@@ -33,6 +33,10 @@ class Scene:
     accent: tuple[int, int, int] = (0, 209, 178)
     background: tuple[int, int, int] = (12, 14, 18)
     card: bool = True
+    # Which of the card layouts this scene uses. A video where every card is the same box with
+    # different words reads as static even while the text changes; the variant moves the box,
+    # the rule and the type so consecutive cards look like different frames.
+    variant: int = 0
 
 
 @dataclass

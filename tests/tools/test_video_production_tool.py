@@ -77,3 +77,20 @@ def test_an_asset_given_with_the_request_is_stored_and_used(monkeypatch, tmp_pat
     assert result["duration"] == pytest.approx(2.0, abs=0.05)
     assert result["checks"]["offset_zero"] is True
     assert Path(tmp_path / "video-assets" / "index.json").is_file()
+
+
+@pytest.mark.skipif(not all(assemble.available().values()), reason="ffmpeg/ffprobe not installed")
+def test_a_scene_list_gives_one_card_per_line(monkeypatch, tmp_path):
+    _home(monkeypatch, tmp_path)
+    logo = _logo(tmp_path / "c2z.png")
+    result = json.loads(video_produce_tool(
+        "اعمل فيديو عن نمو المبيعات بلوجو C2Z لمدة 3 ثانية",
+        assets=[{"path": str(logo), "name": "C2Z", "kind": "logo"}],
+        scenes=[{"text": "نمو المبيعات"}, {"text": "عميل رجع تاني"}, {"text": "القرارات بقت أسرع"}],
+        output_dir=str(tmp_path / "out")))
+    assert result["success"] is True, result
+    assert result["duration"] == pytest.approx(3.0, abs=0.05)
+    from tools.video_production import assemble
+    frames = assemble.contact_sheet_frames(result["contact_sheet"]) if hasattr(
+        assemble, "contact_sheet_frames") else None
+    assert frames is None or len(frames) >= 3

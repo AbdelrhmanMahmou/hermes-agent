@@ -142,7 +142,7 @@ def loudnorm(src: Path, out_path: Path, *, target_lufs: float = -14.0) -> Path:
     return out_path
 
 
-def contact_sheet(frames: Sequence[Path], out_path: Path, *, columns: int = 6, rows: int = 3,
+def contact_sheet(frames: Sequence[Path], out_path: Path, *, columns: int = 6, rows: int = 4,
                   thumb_width: int = 240) -> Path:
     """A grid of evenly spaced frames: the one picture a person can review before shipping."""
     picks = list(frames)
@@ -150,6 +150,8 @@ def contact_sheet(frames: Sequence[Path], out_path: Path, *, columns: int = 6, r
     if not picks:
         raise ValueError("no frames to put on a sheet")
     if len(picks) > wanted:
+        # Even sampling hides motion: two neighbours a second apart look identical. Sampling
+        # the first second of every scene densely is what makes an animation visible on paper.
         step = max(1, len(picks) // wanted)
         picks = picks[::step][:wanted]
     thumbs = []

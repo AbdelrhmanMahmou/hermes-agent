@@ -228,7 +228,7 @@ def test_one_line_sits_in_the_middle_of_its_card():
         scenes=[Scene(blocks=[TextBlock("نمو المبيعات", size=84, align="right")], seconds=1.0)],
         total_seconds=1.0,
     )
-    box, ink = _card_and_ink(frames.render_frame(spec, 0))
+    box, ink = _card_and_ink(frames.render_frame(spec, 15))
     assert box and ink
     card_centre = (box[1] + box[3]) / 2
     ink_centre = (ink[1] + ink[3]) / 2
@@ -242,7 +242,7 @@ def test_two_lines_sit_in_the_middle_of_their_card():
                               TextBlock("الربع الأول", size=54, align="right")], seconds=1.0)],
         total_seconds=1.0,
     )
-    box, ink = _card_and_ink(frames.render_frame(spec, 0))
+    box, ink = _card_and_ink(frames.render_frame(spec, 15))
     assert box and ink
     assert abs((ink[1] + ink[3]) / 2 - (box[1] + box[3]) / 2) <= 4
 
@@ -280,7 +280,7 @@ def test_the_rendered_mixed_line_has_a_gap_on_both_sides_of_the_arabic_run():
                       seconds=1.0)],
         total_seconds=1.0,
     )
-    pixels = np.asarray(frames.render_frame(spec, 0).convert("RGB")).astype(int)
+    pixels = np.asarray(frames.render_frame(spec, 15).convert("RGB")).astype(int)
     ink = (pixels.min(axis=2) > 200).any(axis=0)  # one boolean per column
     columns = np.nonzero(ink)[0]
     gaps: list[int] = []
@@ -302,3 +302,34 @@ def test_a_second_asset_name_does_not_swallow_the_next_keyword(tmp_path):
         "اعمل فيديو عن نمو المبيعات بلوجو C2Z بصوت التعليق لمدة 26 ثانية", store)
     assert parsed.named_assets[:2] == ["C2Z", "التعليق"]
     assert [item["name"] for item in parsed.missing] == ["C2Z", "التعليق"]
+
+
+def test_scene_boundaries_snap_to_measured_onsets():
+    """The cut lands on a breath, not wherever an even split happens to fall."""
+    onsets = [1.02, 2.06, 3.01, 4.02]
+    spans = sync.segment_seconds(onsets, 4.1, 4)
+    assert len(spans) == 4
+    assert sum(spans) == pytest.approx(4.1, abs=0.01)
+    boundaries = [sum(spans[:index]) for index in range(1, 4)]
+    for boundary, onset in zip(boundaries, onsets[:3]):
+        assert abs(boundary - onset) <= 0.12, (boundaries, onsets)
+
+
+def test_every_card_keeps_a_beat_of_its_own():
+    spans = sync.segment_seconds([0.01, 0.02], 4.0, 5)
+    assert len(spans) == 5
+    assert all(span >= 0.8 for span in spans)
+
+
+@pytest.mark.skipif(not _fonts_ready(), reason="no font for one of the scripts")
+def test_consecutive_cards_do_not_use_the_same_layout():
+    """Same box, different words reads as a static video; the layouts must differ."""
+    spec = VideoSpec(
+        scenes=[Scene(blocks=[TextBlock("نمو المبيعات", size=84, align="right")], seconds=1.0),
+                Scene(blocks=[TextBlock("عميل رجع تاني", size=84, align="right")], seconds=1.0)],
+        total_seconds=2.0,
+    )
+    first = _card_and_ink(frames.render_frame(spec, 15))[0]
+    second = _card_and_ink(frames.render_frame(spec, 45))[0]
+    assert first and second
+    assert (first[1], first[3]) != (second[1], second[3])
