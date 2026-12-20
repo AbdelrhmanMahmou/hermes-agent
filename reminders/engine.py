@@ -33,7 +33,9 @@ _ARABIC = re.compile(r"[\u0600-\u06ff]")
 
 def users_root() -> Path:
     """Where identities' own spaces live - the default base ``gateway.user_scope.UserScope`` uses."""
-    return Path.home() / ".hermes" / "users"
+    from hermes_constants import get_hermes_home
+
+    return Path(get_hermes_home()) / "users"
 
 
 def speaks_arabic(record: dict[str, Any]) -> bool:

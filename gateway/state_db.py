@@ -8,6 +8,8 @@ Hermes home rather than reaching into the store's internals.
 from __future__ import annotations
 
 import sqlite3
+
+from hermes_cli.sqlite_safe_read import connect_tracked
 from pathlib import Path
 from typing import Optional
 
@@ -23,4 +25,5 @@ def state_db_path(explicit_home: Optional[Path] = None) -> Path:
 def connect_state_db(explicit_home: Optional[Path] = None) -> sqlite3.Connection:
     path = state_db_path(explicit_home)
     path.parent.mkdir(parents=True, exist_ok=True)
-    return sqlite3.connect(str(path), timeout=5.0)
+    # Tracked, so a byte probe of state.db sees this connection's fd instead of cancelling its locks.
+    return connect_tracked(path, tracking_path=path, timeout=5.0)
