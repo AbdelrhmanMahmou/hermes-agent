@@ -1,8 +1,19 @@
 import {all, createRef, easeOutCubic, makeProject, waitFor} from '@revideo/core';
-import {Audio, Layout, Rect, Txt, makeScene2D} from '@revideo/2d';
+import {Audio, Circle, Layout, Line, Rect, Txt, makeScene2D} from '@revideo/2d';
 import spec from './spec.json';
 
-type Element = {kind: string; at?: [number, number]; size?: number; values?: number[]; number?: number};
+// One template, driven entirely by spec.json: a new video is a new spec, never new code.
+// Everything Chromium can do with text comes for free here, Arabic shaping included.
+
+type Element = {
+  kind: string;
+  at?: [number, number];
+  size?: number;
+  values?: number[];
+  labels?: string[];
+  number?: number;
+  label?: string;
+};
 type SceneSpec = {text: string; seconds: number; variant?: number; elements?: Element[]};
 
 const data = spec as unknown as {
@@ -11,78 +22,215 @@ const data = spec as unknown as {
   size?: {x: number; y: number};
   audio?: string;
 };
-console.log('[spec]', JSON.stringify(data).slice(0, 90), '| fps', data.fps, '| scenes', data.scenes.length);
+
 const W = data.size?.x ?? 1080;
 const H = data.size?.y ?? 1920;
+const INK = '#f5f6f8';
+const ACCENT = '#00d1b2';
+const CARD = '#0c0e12';
+const FONT = 'Noto Sans Arabic, DejaVu Sans, sans-serif';
 
 function sceneFor(entry: SceneSpec, index: number) {
   return makeScene2D(`scene-${index}`, function* (view) {
     const card = createRef<Rect>();
     const title = createRef<Txt>();
     const rule = createRef<Rect>();
-    const bars = (entry.elements ?? []).filter(e => e.kind === 'bars');
-    const barRefs = bars.map(() => createRef<Rect>());
+    const elements = entry.elements ?? [];
+    const bars = elements.find(e => e.kind === 'bars');
+    const counter = elements.find(e => e.kind === 'counter');
+    const icons = elements.find(e => e.kind === 'icons');
+    const mockup = elements.find(e => e.kind === 'mockup');
+    const pointer = elements.find(e => e.kind === 'arrow');
+
+    const barRefs = (bars?.values ?? []).map(() => createRef<Rect>());
+    const barLabels = (bars?.values ?? []).map(() => createRef<Txt>());
+    const iconRows = (icons?.labels ?? []).map(() => createRef<Txt>());
+    const iconDots = (icons?.labels ?? []).map(() => createRef<Circle>());
+    const counterRef = createRef<Txt>();
+    const mockRef = createRef<Rect>();
+    const mockInner = createRef<Rect>();
+    const pointerRef = createRef<Line>();
+    const pointerHead = createRef<Line>();
+
+    const cardY = index % 2 === 0 ? -H * 0.26 : -H * 0.30;
+    const artY = H * 0.16;
+    const artW = W * 0.72;
+    const counterValue = counter?.number ?? 0;
 
     view.add(
       <Layout>
         {index === 0 && data.audio ? <Audio src={data.audio} /> : null}
+
         <Rect
           ref={card}
-          width={W * 0.82}
-          height={H * 0.34}
-          radius={48}
-          fill={'#0c0e12'}
-          stroke={'#00d1b2'}
+          width={W * 0.84}
+          height={H * 0.24}
+          radius={index % 2 === 0 ? 48 : 18}
+          fill={CARD}
+          stroke={ACCENT}
           lineWidth={3}
-          y={index % 2 === 0 ? -H * 0.10 : -H * 0.22}
+          y={cardY}
           scale={0.94}
           opacity={0}
         />
         <Txt
           ref={title}
           text={entry.text}
-          fontSize={84}
-          fill={'#f5f6f8'}
-          fontFamily={'Noto Sans Arabic, DejaVu Sans, sans-serif'}
-          width={W * 0.70}
+          fontSize={80}
+          fill={INK}
+          fontFamily={FONT}
+          width={W * 0.72}
           textAlign={'right'}
           direction={'rtl'}
-          y={index % 2 === 0 ? -H * 0.10 : -H * 0.22}
+          y={cardY}
           opacity={0}
         />
-        <Rect ref={rule} width={0} height={12} radius={6} fill={'#00d1b2'} y={H * 0.10} />
-        {bars.length
-          ? bars[0].values?.map((value, barIndex) => (
-              <Rect
-                ref={barRefs[barIndex]}
-                width={W * 0.05}
-                height={0}
-                radius={12}
-                fill={'#00d1b2'}
-                x={-W * 0.30 + barIndex * W * 0.075}
-                y={H * 0.30}
-              />
-            ))
-          : null}
+        <Rect ref={rule} width={0} height={10} radius={5} fill={ACCENT} y={cardY + H * 0.085} />
+
+        {bars?.values?.map((value, barIndex) => (
+          <Rect
+            ref={barRefs[barIndex]}
+            width={artW * 0.12}
+            height={0}
+            radius={10}
+            fill={ACCENT}
+            x={-artW / 2 + artW * 0.16 * barIndex + artW * 0.08}
+            y={artY + H * 0.10}
+          />
+        ))}
+        {bars?.values?.map((value, barIndex) => (
+          <Txt
+            ref={barLabels[barIndex]}
+            text={String(bars.labels?.[barIndex] ?? '')}
+            fontSize={34}
+            fill={INK}
+            fontFamily={FONT}
+            opacity={0}
+            x={-artW / 2 + artW * 0.16 * barIndex + artW * 0.08}
+            y={artY + H * 0.15}
+          />
+        ))}
+
+        {icons?.labels?.map((label, rowIndex) => (
+          <>
+            <Circle
+              ref={iconDots[rowIndex]}
+              width={46}
+              height={46}
+              fill={ACCENT}
+              opacity={0}
+              x={artW / 2 - 30}
+              y={artY - H * 0.03 + rowIndex * H * 0.075}
+            />
+            <Txt
+              ref={iconRows[rowIndex]}
+              text={label}
+              fontSize={40}
+              fill={INK}
+              fontFamily={FONT}
+              textAlign={'right'}
+              direction={'rtl'}
+              width={artW - 70}
+              opacity={0}
+              x={artW / 2 - 70}
+              y={artY - H * 0.03 + rowIndex * H * 0.075}
+            />
+          </>
+        ))}
+
+        {mockup ? (
+          <>
+            <Rect
+              ref={mockRef}
+              width={W * 0.44}
+              height={H * 0.30}
+              radius={36}
+              fill={'#101419'}
+              stroke={ACCENT}
+              lineWidth={4}
+              y={artY + H * 0.02}
+              opacity={0}
+            />
+            <Rect
+              ref={mockInner}
+              width={W * 0.34}
+              height={0}
+              radius={18}
+              fill={ACCENT}
+              y={artY + H * 0.12}
+              opacity={0}
+            />
+          </>
+        ) : null}
+
+        {counter ? (
+          <Txt
+            ref={counterRef}
+            text={'0'}
+            fontSize={140}
+            fill={ACCENT}
+            fontFamily={FONT}
+            opacity={0}
+            y={artY}
+          />
+        ) : null}
+
+        {pointer ? (
+          <>
+            <Line
+              ref={pointerRef}
+              points={[
+                [-W * 0.26, artY + H * 0.14],
+                [W * 0.02, artY - H * 0.02],
+              ]}
+              stroke={ACCENT}
+              lineWidth={8}
+              end={0}
+            />
+            <Line
+              ref={pointerHead}
+              points={[
+                [W * 0.02, artY - H * 0.02],
+                [-W * 0.03, artY - H * 0.01],
+              ]}
+              stroke={ACCENT}
+              lineWidth={8}
+              end={0}
+            />
+          </>
+        ) : null}
       </Layout>,
     );
 
-    // One `all()` that also waits out the scene's length: `all` runs until the longest thread
-    // finishes, so the scene lasts exactly `entry.seconds` no matter how long each animation
-    // turns out to be. Subtracting an assumed animation length is what made every scene short.
-    const values = bars.length ? (bars[0].values ?? []) : [];
+    const values = bars?.values ?? [];
     const peak = Math.max(...values, 1);
-    yield* all(
+    const targets = () => [
       card().scale(1, 0.4, easeOutCubic),
       card().opacity(1, 0.35, easeOutCubic),
       title().opacity(1, 0.5, easeOutCubic),
-      title().y(card().y(), 0.5, easeOutCubic),
-      rule().width(W * 0.6, 0.5, easeOutCubic),
+      rule().width(W * 0.62, 0.5, easeOutCubic),
       ...barRefs.map((bar, barIndex) =>
-        bar().height((H * 0.22 * (values[barIndex] ?? 0)) / peak, 0.5, easeOutCubic),
+        bar().height((H * 0.20 * (values[barIndex] ?? 0)) / peak, 0.5, easeOutCubic),
       ),
+      ...barLabels.map(label => label().opacity(1, 0.3, easeOutCubic)),
+      ...iconDots.map((dot, rowIndex) =>
+        dot().opacity(1, 0.3, easeOutCubic).wait(rowIndex * 0.12),
+      ),
+      ...iconRows.map((row, rowIndex) => row().opacity(1, 0.3, easeOutCubic).wait(rowIndex * 0.12)),
+      ...(mockup
+        ? [mockRef().opacity(1, 0.4, easeOutCubic), mockInner().height(H * 0.16, 0.6, easeOutCubic)]
+        : []),
+      ...(counter
+        ? [
+            counterRef().opacity(1, 0.3, easeOutCubic),
+            counterRef().text('0', 0).to(String(counterValue), entry.seconds * 0.6),
+          ]
+        : []),
+      ...(pointer ? [pointerRef().end(1, 0.6, easeOutCubic), pointerHead().end(1, 0.25, easeOutCubic)] : []),
+      // the scene's own length: all() waits for the longest thread, so this fixes the duration
       waitFor(Math.max(0.2, entry.seconds)),
-    );
+    ];
+    yield* all(...targets());
   });
 }
 
