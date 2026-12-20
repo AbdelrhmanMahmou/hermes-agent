@@ -206,9 +206,23 @@ def probe(url: str, *, cookies_file: str = "", max_seconds: int = 120) -> dict[s
     return json.loads(done.stdout or "{}")
 
 
+def _history_path(target: Path) -> Path:
+    """Where this speaker's download history lives: their own space, else the target folder.
+
+    A history is personal, so it is keyed to the identity the runtime exported for this turn; a
+    speaker without one gets the folder's own file rather than somebody else's history.
+    """
+    try:
+        from gateway.user_scope import scope_from_env
+        own = scope_from_env().probe("downloads")
+    except Exception:
+        own = None
+    return (own / HISTORY_FILE) if own is not None else (target / HISTORY_FILE)
+
+
 def record_download(target: Path, url: str, result: dict[str, Any]) -> None:
     """Remember what was downloaded, so the next request can be "the same one as before"."""
-    path = target / HISTORY_FILE
+    path = _history_path(target)
     try:
         history = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(history, list):
@@ -227,7 +241,7 @@ def record_download(target: Path, url: str, result: dict[str, Any]) -> None:
 
 def read_history(target: Path) -> list[dict[str, Any]]:
     try:
-        history = json.loads((target / HISTORY_FILE).read_text(encoding="utf-8"))
+        history = json.loads(_history_path(target).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
     return list(reversed(history)) if isinstance(history, list) else []

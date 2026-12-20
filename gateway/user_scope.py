@@ -128,3 +128,25 @@ class UserScope:
     def describe(self) -> dict[str, object]:
         return {"role": self.identity.role, "root": str(self.root),
                 "can": sorted(k for k in self.KINDS if self.allows(k))}
+
+
+def scope_from_env(environ=None) -> UserScope:
+    """The scope of the turn a tool is running in, from the session identity the runtime exports.
+
+    A tool process never sees the message envelope, so the runtime hands it the authenticated
+    platform and user id; a missing user id is a guest, never the owner.
+    """
+    env = os.environ if environ is None else environ
+    platform = str(env.get("HERMES_SESSION_PLATFORM") or "").split(".")[-1].lower()
+    user_id = str(env.get("HERMES_SESSION_USER_ID") or "")
+    role = str(env.get("HERMES_SESSION_ROLE") or "").lower()
+    owner = str(env.get("HERMES_OWNER_ID") or "")
+    if role in ROLE_PERMISSIONS:
+        resolved = role
+    elif user_id and owner and user_id == owner:
+        resolved = OWNER
+    elif user_id:
+        resolved = ALLOWED
+    else:
+        resolved = GUEST
+    return UserScope(Identity(platform, user_id or "unknown", resolved))
