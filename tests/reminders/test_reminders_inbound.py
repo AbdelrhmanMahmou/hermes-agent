@@ -75,3 +75,10 @@ def test_nothing_is_recorded_when_no_question_was_asked(tmp_path, monkeypatch):
     monkeypatch.setattr(inbound, "UserScope", lambda identity: UserScope(identity, base=tmp_path))
 
     assert inbound.record_prayer_answer(_Event("صليت"), _Source(), NOW) is None
+
+
+def test_a_message_from_a_passer_by_creates_no_space(tmp_path, monkeypatch):
+    monkeypatch.setattr(inbound, "UserScope", lambda identity: UserScope(identity, base=tmp_path))
+
+    assert inbound.record_prayer_answer(_Event("صليت"), _Source(user_id="stranger"), NOW) is None
+    assert not any(path.name.startswith("whatsapp-") for path in tmp_path.iterdir())
