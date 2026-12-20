@@ -1521,6 +1521,8 @@ slash:
     description: "استئناف جلسة سُمّيت سابقًا"
   sethome:
     description: "تعيين هذه المحادثة كقناة رئيسية"
+  share:
+    description: "شارك نوتة أو ملف أو فولدر أو أداة مع أي حد أو ناس بالاسم أو جروب، أو ارجّعها خاصة"
   update:
     description: "تحديث Hermes Agent إلى أحدث إصدار"
   category:
