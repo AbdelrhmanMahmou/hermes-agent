@@ -183,15 +183,19 @@ def next_prayer(now: datetime, *, lat: float, lon: float, tz_name: str,
     return None
 
 
+# The registry reads ``schema["parameters"]`` (OpenAI function shape): a bare JSON Schema here shipped
+# the tool to the model with no parameters at all, so a call could only ever be made empty.
 PRAYER_TIMES_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "place": {"type": "string", "description": "City name, e.g. cairo, alexandria, riyadh."},
-        "when": {"type": "string", "description": "Day as YYYY-MM-DD; today when empty."},
-        "latitude": {"type": "number", "description": "Latitude, when the place is not in the table."},
-        "longitude": {"type": "number", "description": "Longitude, when the place is not in the table."},
-        "timezone": {"type": "string", "description": "IANA timezone, e.g. Africa/Cairo."},
-        "method": {"type": "string", "description": "egyptian, mwl, isna, umm_al_qura, karachi."},
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "place": {"type": "string", "description": "City name, e.g. cairo, alexandria, riyadh."},
+            "when": {"type": "string", "description": "Day as YYYY-MM-DD; today when empty."},
+            "latitude": {"type": "number", "description": "Latitude, when the place is not in the table."},
+            "longitude": {"type": "number", "description": "Longitude, when the place is not in the table."},
+            "timezone": {"type": "string", "description": "IANA timezone, e.g. Africa/Cairo."},
+            "method": {"type": "string", "description": "egyptian, mwl, isna, umm_al_qura, karachi."},
+        },
     },
 }
 

@@ -9,13 +9,17 @@ from hermes_constants import get_hermes_home
 from gateway.presence_checkin import PresenceIndex, PresenceStore
 from tools.registry import registry, tool_error
 
+# ``schema["parameters"]`` is what the registry emits (OpenAI function shape); a bare JSON Schema
+# reached the model with no parameters, so ``action`` could never be passed.
 PRESENCE_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "action": {"type": "string", "enum": ["status", "enable", "disable"],
-                   "description": "status, enable, or disable the check-in."},
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": ["status", "enable", "disable"],
+                       "description": "status, enable, or disable the check-in."},
+        },
+        "required": ["action"],
     },
-    "required": ["action"],
 }
 
 
