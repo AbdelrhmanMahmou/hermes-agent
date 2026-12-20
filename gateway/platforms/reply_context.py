@@ -6,11 +6,16 @@ turn from sources that already exist - the memory notes and their vector index, 
 own documentation folder - and caches them, so a decision costs a local search and no provider call.
 """
 
+import logging
 import os
 import re
 import time
 from pathlib import Path
 from typing import Optional
+
+from hermes_constants import get_hermes_home
+
+logger = logging.getLogger(__name__)
 
 _CACHE_TTL_S = 300.0
 _cache: dict[tuple, tuple[float, object]] = {}
@@ -18,11 +23,11 @@ _cache: dict[tuple, tuple[float, object]] = {}
 
 def memory_root() -> Optional[Path]:
     """The profile's memory root, when the gateway knows one."""
-    raw = os.environ.get("HERMES_MEMORY_DIR") or os.environ.get("HERMES_MEMORY_ROOT")
+    raw = os.environ.get("HERMES_MEMORY_DIR") or os.environ.get("HERMES_MEMORY_ROOT")  # health: allow HX002 -- a test/second-set override; the real location is the profile's
     if raw:
         root = Path(raw).expanduser()
         return root if root.is_dir() else None
-    default = Path.home() / ".hermes" / "memory"
+    default = get_hermes_home() / "memory"
     return default if default.is_dir() else None
 
 
@@ -55,7 +60,8 @@ def recall_memory(query: str, *, root: Optional[Path] = None, limit: int = 4,
     try:
         from gateway import memory_vectors
         hits = memory_vectors.search(root, query, limit=limit)
-    except Exception:
+    except Exception:  # an unreadable index is an empty recall, not a failed turn
+        logger.warning("reply context: the memory index could not be searched", exc_info=True)
         return []
     lines = []
     for note in hits:

@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 from typing import Any
 
+from hermes_constants import get_hermes_home
+from gateway.presence_checkin import PresenceIndex, PresenceStore
 from tools.registry import registry, tool_error
 
 PRESENCE_SCHEMA = {
@@ -18,7 +20,9 @@ PRESENCE_SCHEMA = {
 
 
 def _base() -> Path:
-    return Path(os.environ.get("HERMES_PRESENCE_DIR") or (Path.home() / ".hermes" / "presence"))
+    """The presence folder for this install, with an override only for a test or a second set."""
+    override = os.environ.get("HERMES_PRESENCE_DIR")  # health: allow HX002 -- a test/second-set override, not a behavioural setting
+    return Path(override) if override else get_hermes_home() / "presence"
 
 
 def _identity() -> tuple[str, str, str]:
@@ -30,8 +34,6 @@ def _identity() -> tuple[str, str, str]:
 
 def presence_tool(action: str = "status") -> str:
     """Read or change this speaker's check-in setting."""
-    from gateway.presence_checkin import PresenceIndex, PresenceStore
-
     key, platform, chat_id = _identity()
     if not platform or key.endswith("-"):
         return tool_error("مش عارف مين بيكلمني، فمش هغيّر إعداد شخصي.")

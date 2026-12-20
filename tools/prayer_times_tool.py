@@ -7,11 +7,16 @@ is not hard-wired to Cairo.
 """
 
 import json
+import logging
 import math
 from datetime import date, datetime, timedelta, timezone as _tz
 from typing import Any, Dict, Optional
 
+from zoneinfo import ZoneInfo
+
 from tools.registry import registry
+
+logger = logging.getLogger(__name__)
 
 # Twilight angles and Asr shadow factor per convention.
 METHODS: dict[str, dict[str, float]] = {
@@ -85,11 +90,11 @@ def _asr_angle(factor: float, decl: float, lat: float) -> float:
 
 def _tz_offset_hours(when: date, tz_name: str) -> float:
     try:
-        from zoneinfo import ZoneInfo
         offset = datetime(when.year, when.month, when.day, 12, tzinfo=ZoneInfo(tz_name)).utcoffset()
-        return offset.total_seconds() / 3600.0 if offset else 0.0
-    except Exception:
+    except Exception:  # an unknown zone name: UTC is stated, never silently assumed
+        logger.warning("prayer times: unknown timezone %r, using UTC", tz_name, exc_info=True)
         return 0.0
+    return offset.total_seconds() / 3600.0 if offset else 0.0
 
 
 def compute(day: date, *, lat: float, lon: float, tz_name: str = "Africa/Cairo",

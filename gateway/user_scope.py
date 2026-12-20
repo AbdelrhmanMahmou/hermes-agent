@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Optional
 
+from hermes_constants import get_hermes_home
+
 logger = logging.getLogger(__name__)
 
 OWNER, ALLOWED, GUEST, BLOCKED = "owner", "allowed", "guest", "blocked"
@@ -71,7 +73,8 @@ def resolve_identity(source, *, owner_ids: Iterable[str] = (), allowed_ids: Iter
     platform = str(getattr(source, "platform", "") or getattr(source, "platform_name", "") or "")
     platform = platform.split(".")[-1].lower()
     user_id = str(getattr(source, "user_id", "") or "")
-    owner = {str(i) for i in owner_ids if i} or {str(os.environ.get("HERMES_OWNER_ID") or "")} - {""}
+    owner = {str(i) for i in owner_ids if i} or {
+        str(os.environ.get("HERMES_OWNER_ID") or "")} - {""}  # health: allow HX002 -- the owner handle is read the way the door reads it, from the same env the platform allowlist uses
     if user_id and user_id in {str(i) for i in blocked_ids if i}:
         return Identity(platform, user_id, BLOCKED)
     if user_id and user_id in owner:
@@ -92,7 +95,7 @@ class UserScope:
 
     def __init__(self, identity: Identity, base: Optional[Path] = None):
         self.identity = identity
-        self.base = Path(base) if base is not None else Path.home() / ".hermes" / "users"
+        self.base = Path(base) if base is not None else get_hermes_home() / "users"
 
     @property
     def root(self) -> Path:

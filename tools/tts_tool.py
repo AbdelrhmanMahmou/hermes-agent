@@ -144,9 +144,9 @@ def _default_output_dir() -> str:
 def _voice_override_path() -> Optional[Path]:
     """Where this speaker's own voice settings live, when the runtime told us who is speaking."""
     try:
-        from gateway.user_scope import scope_from_env
         own = scope_from_env().probe("voice")
-    except Exception:
+    except Exception:  # no runtime identity: the install config stands, as it always did
+        logger.warning("tts: no speaker scope for the voice override", exc_info=True)
         return None
     return (own / "tts.json") if own is not None else None
 
@@ -714,6 +714,7 @@ def check_tts_requirements() -> bool:
 
 
 # --- Registry ---
+from gateway.user_scope import scope_from_env
 from tools.registry import registry, tool_error
 
 def _output_path_description(home: str) -> str:

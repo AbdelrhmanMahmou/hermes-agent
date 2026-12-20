@@ -36,7 +36,8 @@ async def cheap_judge(situation: dict) -> bool:
     try:
         response = await async_call_llm(task="presence_check", temperature=0.0, max_tokens=20,
                                         messages=[{"role": "user", "content": prompt}])
-    except Exception:
+    except Exception:  # a judge that cannot run settles nothing: silence, never a guess
+        logger.warning("presence: the cheap judge could not run", exc_info=True)
         return False
     content = getattr(response, "content", None) or getattr(response, "text", "") or ""
     text = str(content).strip().lower()
@@ -63,7 +64,8 @@ def _speak_locally(line: str) -> Optional[tuple[str, str]]:
     target = Path(tempfile.mkdtemp(prefix="presence-")) / f"{name}.wav"
     try:
         speak_with_piper(Path(model), line, target, speed=1.0)
-    except Exception:
+    except Exception:  # no local voice could say it: the caller reports no audio
+        logger.warning("presence: the local voice could not speak the line", exc_info=True)
         return None
     return (str(target), "piper") if audio_is_audible(target) else None
 
@@ -76,6 +78,7 @@ async def speak_checkin(adapter, chat_id: str, line: str) -> tuple[bool, Optiona
     try:
         spoken = json.loads(text_to_speech_tool(text=line))
     except Exception as exc:  # a synthesis that raised is a check-in that did not happen
+        logger.warning("presence: synthesis raised (%s)", exc, exc_info=True)
         return False, None, str(exc)
     if not spoken.get("success") or not spoken.get("file_path"):
         failure = str(spoken.get("error") or "no audio was produced")
@@ -130,7 +133,7 @@ async def presence_loop(base: Path, adapter_for: Callable[[str], Any],
         try:
             await run_once(base, adapter_for)
         except Exception as exc:  # the loop outlives a bad pass
-            logger.warning("presence pass failed: %s", exc)
+            logger.warning("presence pass failed: %s", exc, exc_info=True)
         await asyncio.sleep(seconds)
 
 
