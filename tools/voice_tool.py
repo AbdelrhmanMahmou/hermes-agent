@@ -44,11 +44,30 @@ VOICE_SCHEMA: dict[str, Any] = {
 _EDGE_ARABIC = ("ar-EG-ShakirNeural", "ar-EG-SalmaNeural", "ar-SA-HamedNeural", "ar-SA-ZariyahNeural")
 
 
+def _edge_command() -> list[str]:
+    """How to reach the Edge engine: on PATH, beside this interpreter, or as a module.
+
+    Running beside the interpreter matters: a venv's bin directory is not on PATH when the
+    process was started with the venv's python directly, and the first version then reported
+    "no voices installed" on a machine where they were.
+    """
+    import shutil
+    import sys
+
+    found = shutil.which("edge-tts")
+    if found:
+        return [found]
+    beside = Path(sys.executable).with_name("edge-tts")
+    if beside.is_file():
+        return [str(beside)]
+    return [sys.executable, "-m", "edge_tts"]
+
+
 def edge_voices(prefix: str = "") -> list[str]:
     """The voices the installed Edge engine actually offers, asked of the engine itself."""
     try:
-        done = subprocess.run(["edge-tts", "--list-voices"], capture_output=True, text=True,
-                              timeout=60, check=False)
+        done = subprocess.run([*_edge_command(), "--list-voices"], capture_output=True,
+                              text=True, timeout=60, check=False)
     except (OSError, subprocess.SubprocessError):
         return []
     if done.returncode != 0:
