@@ -312,6 +312,24 @@ def elevenlabs_voice_selection_active(tts_config: Optional[dict[str, Any]] = Non
             and _resolve_command_provider_config("elevenlabs", tts_config) is None)
 
 
+def _apply_scenario_voice(tts_config: dict[str, Any], scenario: Optional[str]) -> dict[str, Any]:
+    """The voice this scenario was given, if it has one of its own.
+
+    A scenario without its own voice returns the config untouched: the engine default is what he
+    set globally, and substituting a guess would be a different voice than the one he chose.
+    """
+    name = (scenario or "").strip().lower()
+    if not name:
+        return tts_config
+    chosen = ((tts_config.get("scenarios") or {}).get(name) or {}).get("voice")
+    if not chosen:
+        return tts_config
+    provider = (tts_config.get("provider") or "").strip().lower()
+    if provider and provider not in ("edge", ""):
+        return tts_config  # another provider has its own voice setting
+    return {**tts_config, "edge": {**(tts_config.get("edge") or {}), "voice": chosen}}
+
+
 def _apply_voice_override(tts_config: dict[str, Any], provider: str, voice_id: Optional[str]):
     """Per-call ElevenLabs ``voice_id`` on a copy of the config -> ``(tts_config, error_json)``.
     Ignored (logged) on any other provider: a schema cached before a provider switch may still
@@ -500,7 +518,8 @@ def _synthesize_chunks(chunks: list[str], base_path: Path, generated_artifacts: 
 def text_to_speech_tool(
     text: str, output_path: Optional[str] = None, speed: Optional[float] = None,
     instructions: Optional[str] = None,
-    voice_id: Optional[str] = None, find_voices: Optional[dict[str, Any]] = None) -> str:
+    voice_id: Optional[str] = None, find_voices: Optional[dict[str, Any]] = None,
+    scenario: Optional[str] = None) -> str:
     """Convert text to speech with long-form chunking; returns the JSON result envelope.
 
     Text is normalized, split into provider-safe chunks (never silently truncated), synthesized
@@ -518,7 +537,8 @@ def text_to_speech_tool(
         text = text.strip()
     if not text:
         return tool_error("Text is empty after TTS cleanup", success=False)
-    tts_config, provider = _apply_call_overrides(_load_tts_config(), speed)
+    tts_config, provider = _apply_call_overrides(
+        _apply_scenario_voice(_load_tts_config(), scenario), speed)
     tts_config, error = _apply_voice_override(tts_config, provider, voice_id)
     if error:
         return error
