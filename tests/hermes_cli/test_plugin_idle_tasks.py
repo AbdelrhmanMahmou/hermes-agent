@@ -158,12 +158,12 @@ def test_profile_scoping_and_disposal(home, tmp_path):
 
 def test_the_gateway_idle_poll_runs_the_curator_and_the_plugin_tasks(home, monkeypatch):
     import agent.curator
-    from gateway import run as gateway_run
+    from gateway import housekeeping_chores
     from hermes_cli import plugins_idle_tasks
 
     seen = []
     monkeypatch.setattr(agent.curator, "maybe_run_curator", lambda **kw: seen.append(("curator", kw["idle_for_seconds"])))
     monkeypatch.setattr(plugins_idle_tasks, "run_plugin_idle_tasks", lambda **kw: seen.append(("plugins", kw["idle_for_seconds"])))
 
-    gateway_run._housekeeping_curator()
+    housekeeping_chores.curator_tick()
     assert seen == [("curator", float("inf")), ("plugins", float("inf"))]

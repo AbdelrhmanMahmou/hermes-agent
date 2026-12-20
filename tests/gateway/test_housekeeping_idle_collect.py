@@ -33,8 +33,8 @@ def clock(monkeypatch):
 
 
 def _tick():
-    from gateway import run as gateway_run
-    gateway_run._housekeeping_memory_trim()
+    from gateway import housekeeping_chores
+    housekeeping_chores.memory_trim()
 
 
 def test_housekeeping_collects_once_per_quiet_period_and_never_during_a_turn(clock):
