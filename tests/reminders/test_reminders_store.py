@@ -1,6 +1,7 @@
 """Each speaker's reminders live in their own file, and survive a half-written one."""
 
 import json
+from pathlib import Path
 from datetime import UTC, datetime
 
 from gateway.user_scope import Identity, UserScope
@@ -86,3 +87,46 @@ def test_cancel_marks_the_reminder_and_a_second_cancel_is_a_miss(tmp_path):
         assert store_mod.cancel(data, "rmd_1") is False
 
     assert store_mod.pending(store.load()) == []
+
+
+def test_the_lock_is_a_file_beside_the_store(tmp_path):
+    store = store_mod.ReminderStore.for_scope(_scope(tmp_path))
+
+    with store.edit() as data:
+        data["reminders"].append(_record())
+
+    assert store.path.with_suffix(".lock").is_file()
+
+
+def test_another_process_cannot_write_the_store_at_the_same_time(tmp_path):
+    """A gateway and a desktop backend both tick the stores; the lock file keeps them apart."""
+    import subprocess
+    import sys
+    import textwrap
+    import time
+
+    store = store_mod.ReminderStore.for_scope(_scope(tmp_path))
+    with store.edit() as data:
+        data["reminders"].append(_record())
+
+    holder = subprocess.Popen(
+        [sys.executable, "-c", textwrap.dedent(f"""
+            import sys, time
+            sys.path.insert(0, {str(Path(__file__).resolve().parents[2])!r})
+            from reminders.store import ReminderStore
+            store = ReminderStore({str(store.path)!r})
+            with store.locked():
+                print("locked", flush=True)
+                time.sleep(1.5)
+        """)],
+        stdout=subprocess.PIPE, text=True)
+    try:
+        assert holder.stdout.readline().strip() == "locked"
+        started = time.monotonic()
+        with store.locked():
+            waited = time.monotonic() - started
+    finally:
+        holder.wait(timeout=10)
+        holder.stdout.close()
+
+    assert waited >= 0.5, f"the second writer did not wait for the first ({waited:.2f}s)"
