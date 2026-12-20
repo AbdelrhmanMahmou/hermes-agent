@@ -108,3 +108,25 @@ transcripts in `scripts/awareness_transcripts.py` cost no model call. `96b8f096`
 **The reading rides the turn, before the model is asked anything.** A question ends the turn; a note
 goes out as a sidecar on the current user message, so the stored transcript keeps his own words and
 the prompt cache keeps its prefix. A reading that fails is silence. `1bc42ce7`
+
+**Well Architected arrives, vendored and inert.** 143 architecture skills, 63 checks and a CLI under
+`vendor/well-architected`; `scripts/wa` builds it once and execs it. Nothing in the core imports it,
+so a session that never runs it pays nothing. Vendored code is out of ruff, the ratchet and the
+guards. `daef598d`
+
+**A change is routed to the rule that owns it.** One skill line: route with `wa check plan`, read the
+brief (a third of a full skill), run the shipped check, bind a multi-step change to a plan file.
+The repository's own rules stay the authority. `6dd7bf17`
+
+**The framework's gate runs beside `scripts/check`.** A gate config whose smoke entry is the skill
+authoring standards. Its injection scan was tried as a gate check and removed: it reports findings in
+files a change does not touch. `3a31b21c`
+
+**Three decision records for the adoption itself.** Vendored whole and inert; the gate beside
+`scripts/check`; the runtime approval detector not replaced, with the 44-command overlap that
+decides it. `c24a277f`
+
+**What the framework saves, in model calls.** Four tasks through the real code: 0 saved on a
+reminder, 0 on a briefing, 0 on a permission question, 1 of 3 calls on a code change (tokens up,
+because the repository's own search answers 1 of 8 topics and the framework answers 8 of 8).
+`docs/wa-cost.md`. `cde24b73`
