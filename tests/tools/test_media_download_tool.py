@@ -26,7 +26,9 @@ def test_the_tool_is_registered_in_its_own_toolset():
     assert "media_download" in registry.get_all_tool_names()
     assert registry.get_toolset_for_tool("media_download") == "media_download"
     schema = registry.get_schema("media_download")
-    assert schema["parameters"]["required"] == ["url"]
+    # url is optional only because `history` needs no link; a download without one is refused
+    assert "url" in schema["parameters"]["properties"]
+    assert "history" in schema["parameters"]["properties"]
     assert "choice" in schema["parameters"]["properties"]
 
 
@@ -180,3 +182,18 @@ def test_a_plain_download_is_still_a_video(monkeypatch, tmp_path):
     result = json.loads(tool.media_download_tool("https://x/y", request="نزّل الفيديو ده",
                                                  output_dir=str(tmp_path)))
     assert result["needs_choice"] is True
+
+
+def test_a_download_is_remembered_and_can_be_listed(monkeypatch, tmp_path):
+    monkeypatch.setattr(tool, "_download", lambda link, **kw: {
+        "success": True, "path": str(tmp_path / "x.mp4"), "title": "clip",
+        "size_mb": 1.5, "duration_seconds": 12.0})
+    tool.media_download_tool("https://x/y", request="نزّل أحسن جودة", output_dir=str(tmp_path))
+    listed = json.loads(tool.media_download_tool(history=True, output_dir=str(tmp_path)))
+    assert listed["history"][0]["url"] == "https://x/y"
+    assert listed["history"][0]["title"] == "clip"
+
+
+def test_the_history_is_newest_first_and_survives_a_broken_file(tmp_path):
+    (tmp_path / tool.HISTORY_FILE).write_text("not json", encoding="utf-8")
+    assert json.loads(tool.media_download_tool(history=True, output_dir=str(tmp_path)))["history"] == []

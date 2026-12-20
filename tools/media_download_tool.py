@@ -74,12 +74,21 @@ MEDIA_DOWNLOAD_SCHEMA: dict[str, Any] = {
                 "type": "integer",
                 "description": "Give up after this many seconds (default 900).",
             },
+            "history": {
+                "type": "boolean",
+                "description": (
+                    "List what has been downloaded before, newest first - so 'get that again' "
+                    "does not need the link to be found a second time."
+                ),
+            },
         },
-        "required": ["url"],
+        "required": [],
     },
 }
 
 MENU_FILE = ".media_download_menu.json"
+HISTORY_FILE = ".media_download_history.json"
+HISTORY_LIMIT = 100
 _BEST_WORDS = ("best", "أحسن", "احسن", "أعلى", "اعلى", "أفضل", "افضل", "highest")
 # "نزّل الصوت" is a request for the audio, not for the video - his own example of a change
 _AUDIO_WORDS = ("صوت", "أوديو", "اوديو", "audio", "mp3", "أغنية", "اغنية", "song", "music")
@@ -197,6 +206,33 @@ def probe(url: str, *, cookies_file: str = "", max_seconds: int = 120) -> dict[s
     return json.loads(done.stdout or "{}")
 
 
+def record_download(target: Path, url: str, result: dict[str, Any]) -> None:
+    """Remember what was downloaded, so the next request can be "the same one as before"."""
+    path = target / HISTORY_FILE
+    try:
+        history = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(history, list):
+            history = []
+    except (OSError, ValueError):
+        history = []
+    history.append({
+        "url": url, "path": result.get("path"), "title": result.get("title"),
+        "chosen": result.get("chosen"), "audio_only": result.get("audio_only"),
+        "size_mb": result.get("size_mb"), "duration_seconds": result.get("duration_seconds"),
+        "when": time.strftime("%Y-%m-%dT%H:%M:%S"),
+    })
+    path.write_text(json.dumps(history[-HISTORY_LIMIT:], ensure_ascii=False, indent=1),
+                    encoding="utf-8")
+
+
+def read_history(target: Path) -> list[dict[str, Any]]:
+    try:
+        history = json.loads((target / HISTORY_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return list(reversed(history)) if isinstance(history, list) else []
+
+
 def _menu_path(target: Path) -> Path:
     return target / MENU_FILE
 
@@ -279,11 +315,16 @@ def _named_quality(request: str) -> Optional[int]:
     return int(match.group(1)) if match else None
 
 
-def media_download_tool(url: str, request: str = "", choice: Optional[int] = None,
+def media_download_tool(url: str = "", request: str = "", choice: Optional[int] = None,
                         best: bool = False, quality: Optional[int] = None,
                         audio_only: bool = False, output_dir: str = "",
-                        cookies_file: str = "", max_seconds: int = 900) -> str:
+                        cookies_file: str = "", max_seconds: int = 900,
+                        history: bool = False) -> str:
     """Probe, offer, then download the pick. Returns JSON: a menu, or the finished file."""
+    target_dir = Path(output_dir) if output_dir else _default_dir()
+    if history:
+        return json.dumps({"success": True, "history": read_history(target_dir)},
+                          ensure_ascii=False)
     link = (url or "").strip()
     if not link and request:
         found = re.search(r"https?://\S+", request)
@@ -306,11 +347,13 @@ def media_download_tool(url: str, request: str = "", choice: Optional[int] = Non
         if wanted_quality:
             selector = f"bv*[height<={wanted_quality}]+ba/b[height<={wanted_quality}]"
         try:
-            return json.dumps(_download(link, selector=selector, audio_only=bool(audio_only),
-                                        target=target, cookies_file=cookies_file,
-                                        max_seconds=max_seconds), ensure_ascii=False)
+            finished = _download(link, selector=selector, audio_only=bool(audio_only),
+                                 target=target, cookies_file=cookies_file,
+                                 max_seconds=max_seconds)
         except (RuntimeError, subprocess.TimeoutExpired) as exc:
             return tool_error(str(exc))
+        record_download(target, link, finished)
+        return json.dumps(finished, ensure_ascii=False)
 
     # he picked from a menu we gave him
     if choice is not None:
@@ -333,6 +376,7 @@ def media_download_tool(url: str, request: str = "", choice: Optional[int] = Non
         except (RuntimeError, subprocess.TimeoutExpired) as exc:
             return tool_error(str(exc))
         result["chosen"] = picked["label"]
+        record_download(target, link, result)
         return json.dumps(result, ensure_ascii=False)
 
     # a fresh request: probe and offer
@@ -352,6 +396,7 @@ def media_download_tool(url: str, request: str = "", choice: Optional[int] = Non
             return tool_error(str(exc))
         result["chosen"] = picked["label"]
         result["note"] = "المصدر عنده اختيار واحد للفيديو، فنزّلته على طول."
+        record_download(target, link, result)
         return json.dumps(result, ensure_ascii=False)
     _remember_menu(target, link, menu)
     return json.dumps({
@@ -371,7 +416,8 @@ registry.register(
         choice=args.get("choice"), best=bool(args.get("best", False)),
         quality=args.get("quality"), audio_only=bool(args.get("audio_only", False)),
         output_dir=args.get("output_dir", ""), cookies_file=args.get("cookies_file", ""),
-        max_seconds=int(args.get("max_seconds") or 900)),
+        max_seconds=int(args.get("max_seconds") or 900),
+        history=bool(args.get("history", False))),
     check_fn=check_media_download_requirements,
     emoji="⬇️",
     execution_timeout=1800.0,
