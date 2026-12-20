@@ -100,8 +100,8 @@ def remember_authorized_turn(pairing_store, source, text: str, *, at: Optional[f
     try:
         if not approved(platform, user_id):
             return False
-    except Exception as exc:  # a pairing store that cannot answer is not an approval
-        logger.debug("memory inbox approval check failed: %s", exc)
+    except Exception:  # a pairing store that cannot answer is not an approval
+        logger.debug("memory inbox approval check failed", exc_info=True)
         return False
     return remember(text, at=at, root=root)
 
