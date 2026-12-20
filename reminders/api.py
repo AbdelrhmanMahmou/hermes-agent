@@ -16,11 +16,14 @@ refused rather than ignored, so a caller cannot believe a field took effect when
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
 from typing import Any, Optional
 
 from reminders import schedule as schedule_mod
 from reminders import store as store_mod
+
+logger = logging.getLogger(__name__)
 
 SPEC_FIELDS = frozenset({"text", "zone", "timezone", "when", "repeat", "language", "route"})
 
