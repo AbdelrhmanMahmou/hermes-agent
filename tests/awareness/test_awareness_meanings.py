@@ -5,14 +5,14 @@ a part of the day settles am/pm without inventing an hour, and what is left over
 layer can tell a message it understood from one it only half understood.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 
 import pytest
 
 from awareness import meanings
 from awareness.model import NEGATION, ORDINAL, RECURRENCE, REFERENCE, TIME
 
-NOW = datetime(2026, 12, 20, 9, 40, tzinfo=timezone.utc)  # 11:40 in Cairo
+NOW = datetime(2026, 12, 20, 9, 40, tzinfo=UTC)  # 11:40 in Cairo
 CAIRO = "Africa/Cairo"
 
 
@@ -97,7 +97,7 @@ def test_pointing_words_are_read_as_pointing(text, kind):
 
 
 def test_an_ordinal_carries_which_one_it_is():
-    meaning = [m for m in _read("عايز التاني").meanings if m.kind == ORDINAL][0]
+    meaning = next(m for m in _read("عايز التاني").meanings if m.kind == ORDINAL)
 
     assert meaning.number == 1
 

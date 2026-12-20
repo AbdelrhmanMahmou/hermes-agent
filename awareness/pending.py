@@ -43,6 +43,14 @@ class Pending:
 
 
 def _path(scope) -> Path:
+    """Where the open question lives: the speaker's own utility folder, or an explicit override.
+
+    ``AWARENESS_PENDING_DIR`` exists so a caller that owns its state (a test, or a second
+    conversation store) does not write into the profile's live file.
+    """
+    override = os.environ.get("AWARENESS_PENDING_DIR")
+    if override:
+        return Path(override) / FILE_NAME
     return Path(scope.guard("utility")) / FILE_NAME
 
 

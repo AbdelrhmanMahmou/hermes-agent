@@ -57,7 +57,7 @@ class Conversation:
     turns: tuple[Turn, ...] = ()
 
     @classmethod
-    def from_history(cls, history: Any, *, at: Optional[datetime] = None) -> "Conversation":
+    def from_history(cls, history: Any, *, at: Optional[datetime] = None) -> Conversation:
         """Read the gateway's history rows (``{"role", "content"}``) into turns, keeping the tail.
 
         Only what a person or the assistant actually said is kept: a tool result is evidence the
@@ -76,7 +76,7 @@ class Conversation:
                 turns.append(Turn(role=role, text=text, at=at))
         return cls(turns=tuple(turns))
 
-    def with_turn(self, turn: Turn) -> "Conversation":
+    def with_turn(self, turn: Turn) -> Conversation:
         """The same conversation with one more turn at the end."""
         return Conversation(turns=(*self.turns, turn)[-MAX_HISTORY_TURNS:])
 

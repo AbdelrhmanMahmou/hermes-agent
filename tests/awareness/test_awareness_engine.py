@@ -5,7 +5,7 @@ point the gateway calls, with a real store in a throwaway home: the question is 
 it is sent, the answer completes it, and nothing ever touches the real profile.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from pathlib import Path
 
 import pytest
@@ -14,7 +14,7 @@ from awareness import before_turn, note_for
 from awareness.engine import read
 from awareness.model import Conversation, Turn
 
-NOW = datetime(2026, 12, 20, 9, 40, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 20, 9, 40, tzinfo=UTC)
 LIST = ("ألعاب مجانية الأسبوع ده:\n- Ghostrunner 2 (Epic)\n- Sniper Elite 5 (Steam)\n- Dredge (GOG)")
 
 

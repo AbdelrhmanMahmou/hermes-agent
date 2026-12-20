@@ -27,17 +27,17 @@ import tempfile
 # The repository targets 3.11, where ``datetime.UTC`` exists; a dev box on 3.10 needs this line
 # before ``reminders.parse`` (and so ``awareness``) is imported.
 if not hasattr(datetime, "UTC"):
-    datetime.UTC = datetime.timezone.utc  # type: ignore[attr-defined]
+    datetime.UTC = datetime.UTC  # type: ignore[attr-defined]
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from datetime import datetime as dt, timezone  # noqa: E402
+from datetime import datetime as dt, timezone
 
-from awareness import before_turn  # noqa: E402
-from awareness.model import Conversation, Turn  # noqa: E402
+from awareness import before_turn
+from awareness.model import Conversation, Turn
 
 ZONE = "Africa/Cairo"
-NOW = dt(2026, 12, 20, 9, 40, tzinfo=timezone.utc)  # 11:40 in Cairo
+NOW = dt(2026, 12, 20, 9, 40, tzinfo=datetime.UTC)  # 11:40 in Cairo
 
 
 def _history(turns: tuple[Turn, ...]) -> list[dict]:

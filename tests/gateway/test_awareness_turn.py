@@ -28,7 +28,7 @@ def test_a_system_turn_is_not_read_as_something_he_said():
 
 
 def test_a_failure_to_read_returns_nothing_instead_of_raising(monkeypatch):
-    import awareness.engine as engine
+    from awareness import engine
 
     def explode(*_args, **_kwargs):
         raise RuntimeError("no store today")

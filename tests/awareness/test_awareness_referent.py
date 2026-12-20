@@ -5,12 +5,12 @@ delivered it, with small talk in between. A pointing word has to survive the sma
 rejection has to land on the thing he named, not on the word he used to refuse it.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 
 from awareness import focus, meanings, referent
 from awareness.model import Conversation, Turn
 
-NOW = datetime(2026, 12, 20, 9, 40, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 20, 9, 40, tzinfo=UTC)
 LIST = ("ألعاب مجانية الأسبوع ده:\n"
         "- Ghostrunner 2 (Epic)\n"
         "- Sniper Elite 5 (Steam)\n"

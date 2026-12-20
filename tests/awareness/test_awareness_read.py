@@ -7,12 +7,12 @@ the turn). The model is watched, not trusted: a test that should cost nothing fa
 called at all.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 from awareness import read
 from awareness.model import ACT, ASK, CARRY, SILENT, Conversation, Turn
 
-NOW = datetime(2026, 12, 20, 9, 40, tzinfo=timezone.utc)  # 11:40 Cairo
+NOW = datetime(2026, 12, 20, 9, 40, tzinfo=UTC)  # 11:40 Cairo
 CAIRO = "Africa/Cairo"
 LIST = ("ألعاب مجانية الأسبوع ده:\n"
         "- Ghostrunner 2 (Epic)\n"

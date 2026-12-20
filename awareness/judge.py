@@ -88,7 +88,10 @@ def choose(
     if len(options) < 2:
         return None
     key = (question, options, " ".join(str(message or "").split())[:400])
-    cached = _CACHE.get(key)
+    # A caller that brings its own judge is asking a fresh question: its answer is not the cached
+    # one, and it must not be served a decision made for someone else's judge.
+    use_cache = call is None
+    cached = _CACHE.get(key) if use_cache else None
     if cached is not None and time.time() - cached[0] < CACHE_TTL_S:
         return cached[1]
     messages = [{"role": "user", "content": _prompt(question, options, message, conversation)}]
@@ -99,6 +102,8 @@ def choose(
         logger.warning("awareness: judgement call failed; asking instead of guessing", exc_info=True)
         return None
     pick = _parse(content if isinstance(content, str) else str(content or ""), len(options))
+    if pick is None or not use_cache:
+        return pick  # a failed judgement settles nothing, so it is not remembered as one
     if len(_CACHE) > 512:
         _CACHE.clear()
     _CACHE[key] = (time.time(), pick)

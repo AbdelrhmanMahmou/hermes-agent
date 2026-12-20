@@ -97,9 +97,7 @@ def _clock_phrase(hour: int, minute: int, meridiem: str, daypart: str) -> Option
     elif meridiem == "am" and hour == 12:
         hour = 0
     elif not meridiem and daypart and 1 <= hour <= 12:
-        if daypart == "evening" and 5 <= hour <= 11:
-            hour += 12
-        elif daypart == "afternoon" and 1 <= hour <= 6:
+        if daypart == "evening" and 5 <= hour <= 11 or daypart == "afternoon" and 1 <= hour <= 6:
             hour += 12
     return f"{hour:02d}:{minute:02d}"
 
