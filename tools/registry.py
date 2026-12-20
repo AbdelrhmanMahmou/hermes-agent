@@ -124,6 +124,7 @@ _TOOL_MODULES: tuple[str, ...] = (
     "tools.video_generation_tool",
     "tools.video_production_tool",
     "tools.vision_tools",
+    "tools.voice_tool",
     "tools.web_tools",
 )
 

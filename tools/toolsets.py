@@ -142,6 +142,11 @@ TOOLSETS = {
         ["read_file", "write_file", "patch", "search_files"],
     ),
     "tts": _ts("Text-to-speech: convert text to audio with Edge TTS (free), ElevenLabs, OpenAI, or xAI", ["text_to_speech"]),
+    "voice": _ts(
+        "Voice: list the installed voices, audition one, set a default, or speak one thing in "
+        "another - the engine stays a swappable command",
+        ["voice"],
+    ),
     "media_download": _ts(
         "Media download: fetch a video or audio track from a link with yt-dlp (Unlicense), "
         "at best quality, into a known folder",
@@ -718,6 +723,7 @@ CONFIGURABLE_TOOLSETS = [
     ("video_gen",       "🎬 Video Generation",          "video_generate (text/image/reference)"),
     ("video_production", "🎬 Video Production (your own assets)", "video_produce (logo, fonts, voiceover)"),
     ("media_download",  "⬇️  Media Download",            "media_download (yt-dlp, video or mp3)"),
+    ("voice",           "🗣️  Voice",                     "voice (list, audition, set, use)"),
     ("x_search",        "🐦 X (Twitter) Search",        "x_search (requires xAI OAuth or XAI_API_KEY)"),
     ("tts",             "🔊 Text-to-Speech",            "text_to_speech"),
     ("stt",             "🎙️ Speech-to-Text",           "voice transcription (gateway voice messages + voice mode)"),

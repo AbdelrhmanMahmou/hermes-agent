@@ -1,0 +1,160 @@
+"""``voice``: list the voices that exist, hear one, set a default, switch for one use.
+
+The voice used to be one string in a config file. That is not something a person can work with:
+he cannot hear it, cannot compare, and cannot change it for one video without changing it
+everywhere.
+
+Everything here reads the engines that are actually installed. A voice that is not there is
+never offered - the worst outcome would be a name that sounds right and produces nothing.
+
+Engine stays swappable: a local model and a cloud one are both just a ``tts.providers`` command,
+so nothing in this file needs to know which is running.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+from typing import Any, Optional
+
+from tools.registry import registry, tool_error
+
+VOICE_SCHEMA: dict[str, Any] = {
+    "name": "voice",
+    "description": (
+        "List, audition, set or switch the speaking voice. "
+        "`list` shows only voices that really exist on this machine. `audition` speaks one short "
+        "line and returns the audio file so he can hear it. `set` changes the default; `use` "
+        "speaks one thing in another voice without changing it. `speed` slows or quickens it. "
+        "Never name a voice that `list` did not return."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": ["list", "audition", "set", "use", "current"]},
+            "voice": {"type": "string", "description": "A voice name exactly as `list` returned it."},
+            "text": {"type": "string", "description": "For audition/use: the line to speak."},
+            "speed": {"type": "number", "description": "0.5 to 2.0. 1.0 is normal."},
+        },
+        "required": ["action"],
+    },
+}
+
+_EDGE_ARABIC = ("ar-EG-ShakirNeural", "ar-EG-SalmaNeural", "ar-SA-HamedNeural", "ar-SA-ZariyahNeural")
+
+
+def edge_voices(prefix: str = "") -> list[str]:
+    """The voices the installed Edge engine actually offers, asked of the engine itself."""
+    try:
+        done = subprocess.run(["edge-tts", "--list-voices"], capture_output=True, text=True,
+                              timeout=60, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if done.returncode != 0:
+        return []
+    names = []
+    for line in (done.stdout or "").splitlines():
+        parts = line.split()
+        if parts and "Neural" in parts[0]:
+            names.append(parts[0])
+    return [name for name in names if name.startswith(prefix)] if prefix else names
+
+
+def command_voices() -> dict[str, str]:
+    """The command providers configured as voices: name -> the command that speaks them."""
+    from tools.tts_tool import _load_tts_config
+
+    providers = (_load_tts_config() or {}).get("providers") or {}
+    return {name: str(cfg.get("command", "")) for name, cfg in providers.items()
+            if isinstance(cfg, dict) and cfg.get("type") == "command"}
+
+
+def voice_tool(action: str, voice: str = "", text: str = "", speed: Optional[float] = None) -> str:
+    """List, audition, set or use a voice. Returns JSON; never a voice that is not installed."""
+    from tools.tts_tool import _load_tts_config, text_to_speech_tool
+
+    config = _load_tts_config() or {}
+    action = (action or "list").strip().lower()
+
+    if action == "current":
+        return json.dumps({
+            "engine": (config.get("provider") or "edge"),
+            "edge_voice": (config.get("edge") or {}).get("voice"),
+            "command_voices": sorted(command_voices()),
+        }, ensure_ascii=False)
+
+    if action == "list":
+        installed = edge_voices()
+        arabic = [name for name in installed if name.startswith("ar-")]
+        return json.dumps({
+            "success": True,
+            "engine": config.get("provider") or "edge",
+            "arabic_voices": arabic or [name for name in _EDGE_ARABIC if name in installed],
+            "total_installed": len(installed),
+            "command_voices": sorted(command_voices()),
+            "note": "اللي مش في القائمة مش متنصّب — مش هقترح صوت مش موجود.",
+        }, ensure_ascii=False)
+
+    if action in ("audition", "use"):
+        if not (text or "").strip():
+            return tool_error("محتاج الجملة اللي هتتقال.")
+        if not voice:
+            return tool_error("محتاج اسم الصوت. نادِ list الأول وشوف المتاح.")
+        installed = edge_voices()
+        providers = command_voices()
+        if voice not in installed and voice not in providers:
+            near = [name for name in installed if voice.split("-")[0] in name][:5]
+            return tool_error(
+                f"الصوت «{voice}» مش متنصّب. المتاح القريب: {'، '.join(near) or 'مفيش'}.")
+
+    if action in ("audition", "use"):
+        args: dict[str, Any] = {"text": text}
+        if voice in command_voices():
+            # a command provider is chosen by switching the provider, then putting it back
+            return json.dumps({
+                "success": False,
+                "needs_provider_switch": True,
+                "provider": voice,
+                "note": ("الصوت ده command provider. عشان أستخدمه لازم tts.provider يتحول له. "
+                         "قولي أعمله default ولا أرجّعه بعدها."),
+            }, ensure_ascii=False)
+        if speed:
+            args["speed"] = float(speed)
+        spoken = json.loads(text_to_speech_tool(voice_id=voice, **args))
+        if not spoken.get("success"):
+            return tool_error(str(spoken.get("error") or "الصوت مشتغلش."))
+        return json.dumps({"success": True, "voice": voice, **{
+            key: spoken.get(key) for key in ("file_path", "provider", "chunk_count")}},
+            ensure_ascii=False)
+
+    if action == "set":
+        if not voice:
+            return tool_error("محتاج اسم الصوت.")
+        if voice not in edge_voices() and voice not in command_voices():
+            return tool_error(f"الصوت «{voice}» مش متنصّب، فمش هخزنه كافتراضي.")
+        from hermes_cli.config import load_config, save_config
+
+        try:
+            config = load_config()
+            tts = config.setdefault("tts", {})
+            tts.setdefault("edge", {})["voice"] = voice
+            # merge_existing: a partial config here must not drop every other section
+            save_config(config, merge_existing=True)
+        except Exception as exc:  # a config write that failed is not a default that changed
+            return tool_error(f"مقدرتش أحفظ الصوت الافتراضي: {exc}")
+        return json.dumps({"success": True, "default_voice": voice}, ensure_ascii=False)
+
+    return tool_error(f"action مش معروف: {action}")
+
+
+registry.register(
+    name="voice",
+    toolset="voice",
+    schema=VOICE_SCHEMA,
+    handler=lambda args, **kw: voice_tool(
+        action=args.get("action", "list"), voice=args.get("voice", ""),
+        text=args.get("text", ""), speed=args.get("speed")),
+    emoji="🗣️",
+    max_result_size_chars=3000,
+)
