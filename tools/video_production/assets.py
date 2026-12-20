@@ -79,9 +79,11 @@ def _slug(text: str) -> str:
 
 def default_root() -> Path:
     """Where the store lives: beside the other per-profile data, not in a temp cache."""
-    from hermes_constants import get_hermes_home
-
     return Path(get_hermes_home()) / "video-assets"
+
+
+from hermes_constants import get_hermes_home
+from utils.files import atomic_write_text
 
 
 class AssetStore:
@@ -112,8 +114,6 @@ class AssetStore:
         return out
 
     def _save(self, assets: list[Asset]) -> None:
-        from utils.files import atomic_write_text
-
         self.root.mkdir(parents=True, exist_ok=True)
         payload = {"assets": [asset.to_dict() for asset in assets], "updated_at": time.time()}
         atomic_write_text(self.index_path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")

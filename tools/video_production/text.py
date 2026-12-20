@@ -12,10 +12,13 @@ jumping where the script changes.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Optional
 
 from PIL import ImageDraw, ImageFont
+
+logger = logging.getLogger(__name__)
 
 from tools.video_production import fonts
 
@@ -32,18 +35,19 @@ def raqm_available() -> bool:
     to raqm applies both, and the result is mangled - the exact bug this module had first.
     """
     try:
-        from PIL import features
+        from PIL import features  # health: allow PLC0415 -- Pillow is optional; a session with no render never imports it
 
         return bool(features.check("raqm"))
-    except Exception:
+    except Exception:  # no Pillow, or no raqm in it: shaping falls back, and says so by returning False
+        logger.debug("video text: raqm is not available", exc_info=True)
         return False
 
 
 def shapers_available() -> bool:
     try:
         # Presence is the whole point: both are optional, and Arabic needs both.
-        import arabic_reshaper
-        import bidi
+        import arabic_reshaper  # health: allow PLC0415 -- optional shaping extras, imported only when text is drawn
+        import bidi  # health: allow PLC0415 -- same optional pair
     except ImportError:
         return False
     return True

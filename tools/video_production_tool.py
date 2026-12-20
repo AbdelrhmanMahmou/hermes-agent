@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
+from hermes_constants import get_hermes_home
 from tools.registry import registry, tool_error
 
 VIDEO_PRODUCE_SCHEMA: dict[str, Any] = {
@@ -126,7 +127,7 @@ VIDEO_PRODUCE_SCHEMA: dict[str, Any] = {
 
 def check_video_production_requirements() -> bool:
     """Advertise the tool only where a render can actually finish: ffmpeg and ffprobe on PATH."""
-    from tools.video_production import assemble
+    from tools.video_production import assemble  # health: allow PLC0415 -- the tool advertises itself only where ffmpeg exists; importing the render package at module load would make every session pay for it
 
     return all(assemble.available().values())
 
@@ -136,9 +137,8 @@ def video_produce_tool(request: str, seconds: Optional[float] = None,
                        scenes: Optional[list[dict[str, Any]]] = None,
                        output_dir: str = "") -> str:
     """Store any new assets, then render - or refuse and say exactly what is missing."""
-    from hermes_constants import get_hermes_home
-    from tools.video_production import assets as asset_store
-    from tools.video_production import pipeline
+    from tools.video_production import assets as asset_store  # health: allow PLC0415 -- the render package pulls imaging and audio deps; loading it for every session that never renders is the cost this avoids
+    from tools.video_production import pipeline  # health: allow PLC0415 -- same: loaded on the first render, not at import
 
     sentence = (request or "").strip()
     if not sentence:
@@ -171,7 +171,7 @@ def video_produce_tool(request: str, seconds: Optional[float] = None,
 
 def _elements(raw: Any) -> list:
     """Scene elements from the tool arguments, in the shape the renderer wants."""
-    from tools.video_production.spec import Element
+    from tools.video_production.spec import Element  # health: allow PLC0415 -- the spec module pulls the render package; loaded on the first render, not per session
 
     out = []
     for item in raw or []:
@@ -195,9 +195,9 @@ def _elements(raw: Any) -> list:
 
 def _spec_with_scenes(sentence: str, scenes: list[dict[str, Any]], store, seconds: Optional[float]):
     """One card per entry, with the assets the sentence named and no text nobody asked for."""
-    from tools.video_production import brief as brief_mod
-    from tools.video_production import pipeline
-    from tools.video_production.spec import Element, Palette, Scene, TextBlock, VideoSpec
+    from tools.video_production import brief as brief_mod  # health: allow PLC0415 -- the render package, loaded on the first render
+    from tools.video_production import pipeline  # health: allow PLC0415 -- same
+    from tools.video_production.spec import Element, Palette, Scene, TextBlock, VideoSpec  # health: allow PLC0415 -- same
 
     parsed = brief_mod.read(sentence, store)
     base = brief_mod.to_spec(parsed, seconds=seconds)  # resolves assets, or refuses here

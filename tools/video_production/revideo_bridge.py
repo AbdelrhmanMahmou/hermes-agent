@@ -17,12 +17,15 @@ import subprocess
 from pathlib import Path
 from typing import Any, Optional
 
-PROJECT = Path(os.environ.get("HERMES_REVIDEO_PROJECT") or (Path(__file__).parent / "revideo"))
+def project_root() -> Path:
+    """The render project: an override for a test or a second project, else the bundled one."""
+    override = os.environ.get("HERMES_REVIDEO_PROJECT")  # health: allow HX002 -- a project-path override, not a behavioural setting
+    return Path(override) if override else Path(__file__).parent / "revideo"
 
 
 def available() -> bool:
     """Node plus an installed project. Without both, a render would fail after the wait."""
-    return bool(shutil.which("node")) and (PROJECT / "node_modules").is_dir()
+    return bool(shutil.which("node")) and (project_root() / "node_modules").is_dir()
 
 
 def render(spec: dict[str, Any], out_name: str = "spec-video.mp4",
@@ -37,12 +40,12 @@ def render(spec: dict[str, Any], out_name: str = "spec-video.mp4",
         raise RuntimeError(
             "Revideo is not installed: run `npm install` in tools/video_production/revideo "
             "(needs node) before rendering through it")
-    spec_path = PROJECT / "src" / "spec.json"
+    spec_path = project_root() / "src" / "spec.json"
     spec_path.write_text(json.dumps(spec, ensure_ascii=False, indent=2), encoding="utf-8")
     result = subprocess.run(
-        ["node", "render.mjs", out_name], cwd=str(PROJECT), capture_output=True, text=True,
+        ["node", "render.mjs", out_name], cwd=str(project_root()), capture_output=True, text=True,
         timeout=timeout, check=False)
-    output = PROJECT / "output" / out_name
+    output = project_root() / "output" / out_name
     if result.returncode != 0 or not output.is_file():
         tail = (result.stderr or result.stdout or "").strip().splitlines()[-6:]
         raise RuntimeError("Revideo render failed: " + " | ".join(tail))

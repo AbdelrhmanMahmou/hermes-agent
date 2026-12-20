@@ -1,5 +1,7 @@
 """The orchestrator: spec in, verified video out.
 
+logger = logging.getLogger(__name__)
+
 Order matters and is the same every run:
 
 1. render the frames (one PNG each) and keep them, so a bad frame can be looked at;
@@ -14,6 +16,8 @@ A failed check is reported as a failure with the number that failed. The pipelin
 """
 
 from __future__ import annotations
+
+import logging
 
 import shutil
 from dataclasses import dataclass, field
@@ -228,6 +232,7 @@ def produce(
             report.notes.append(
                 f"الصوت في الفايل صامت (mean_volume {report.audio_mean_db} dB) — الفيديو مرفوض")
     except Exception as exc:  # a measurement that cannot run is a failed check, not a pass
+        logger.warning("video: the audio level could not be measured (%s)", exc, exc_info=True)
         report.checks["audio_audible"] = False
         report.notes.append(f"مقدرتش أقيس مستوى الصوت: {exc}")
 
