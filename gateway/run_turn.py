@@ -400,12 +400,37 @@ class GatewayTurnMixin(GatewayBackgroundMixin, GatewayTurnPrepareMixin, GatewayT
             user_config = {**user_config, "platform_toolsets": pts}
         return sorted(_get_platform_tools(user_config, platform_key))
 
-    def _resolve_turn_toolsets(self, user_config: dict, source: SessionSource, platform_key: str):
-        """``(enabled_toolsets, disabled_toolsets)`` for an agent run on ``source``."""
+    def _turn_role(self, user_config: dict, source: SessionSource, platform_key: str) -> str:
+        """Who is speaking on ``source``: the owner, a guest, or a blocked sender.
+
+        The admission verdict is the gateway's own (allowlist, pairing, adapter role); the identity
+        itself is read from the channel's authenticated envelope. A sender the gate never admitted
+        is blocked even if a turn somehow reaches here.
+        """
+        from gateway.guest_tier import role_for_source
+        try:
+            authorized = self._is_user_authorized_for_source(source)
+        except Exception:
+            logger.debug("admission check failed for %s; treating the sender as blocked",
+                         getattr(source, "user_id", ""), exc_info=True)
+            authorized = False
+        return role_for_source(source, user_config, platform_key, authorized=authorized)
+
+    def _resolve_turn_toolsets(self, user_config: dict, source: SessionSource, platform_key: str,
+                               role: Optional[str] = None):
+        """``(enabled_toolsets, disabled_toolsets)`` for an agent run on ``source``.
+
+        The sender's role decides the list here, at assembly: a guest is built from the shared
+        utility tier, a blocked sender from nothing, and only the owner gets the configured
+        toolsets. Nothing downstream has to ask whether this caller may use a tool it was given.
+        """
         from agent.skill_utils import parse_config_string_list
+        from gateway.guest_tier import toolsets_for_turn
         enabled = self._resolve_enabled_toolsets_for_source(user_config, source, platform_key)
         disabled = parse_config_string_list((user_config.get("agent") or {}).get("disabled_toolsets")) or None
-        return enabled, disabled
+        if role is None:
+            role = self._turn_role(user_config, source, platform_key)
+        return toolsets_for_turn(role, enabled, disabled)
 
 
     def _mcp_reload_refresh_cached_agents(self, multiplex: bool, profile, *, notice: str | None = None) -> None:
@@ -785,7 +810,8 @@ class GatewayTurnMixin(GatewayBackgroundMixin, GatewayTurnPrepareMixin, GatewayT
         from gateway.session_authorities import active_authority
         user_config = policy.config(active_authority(self), secrets=False) if policy else _load_gateway_config()
         platform_key = policy.platform if policy else _platform_config_key(source.platform)
-        enabled_toolsets, disabled_toolsets = self._resolve_turn_toolsets(user_config, source, platform_key)
+        role = self._turn_role(user_config, source, platform_key)
+        enabled_toolsets, disabled_toolsets = self._resolve_turn_toolsets(user_config, source, platform_key, role=role)
         if policy:
             enabled_toolsets = policy_turn_toolsets(active_authority(self), policy, user_config, source.chat_id)
         adapter = self._delivery_adapter_for(source)
@@ -879,7 +905,8 @@ class GatewayTurnMixin(GatewayBackgroundMixin, GatewayTurnPrepareMixin, GatewayT
                 logger.debug("Slack native task-card config check failed", exc_info=True)
         return self._RunAgentDisplay(
             user_config=user_config, platform_key=platform_key, enabled_toolsets=enabled_toolsets,
-            disabled_toolsets=disabled_toolsets, resolve_display_setting=resolve_display_setting,
+            disabled_toolsets=disabled_toolsets, session_role=role,
+            resolve_display_setting=resolve_display_setting,
             progress_mode=progress_mode, progress_grouping=progress_grouping,
             _display_surface_mode=_display_surface_mode,
             tool_progress_enabled=tool_progress_enabled, _live_status_mode=_live_status_mode,
@@ -895,7 +922,7 @@ class GatewayTurnMixin(GatewayBackgroundMixin, GatewayTurnPrepareMixin, GatewayT
     _DISPLAY_TO_TURN_CTX = (
         "_live_status_adapter", "_live_status_mode", "_thinking_enabled", "progress_mode",
         "progress_grouping", "tool_progress_enabled", "log_queue", "resolve_display_setting",
-        "user_config", "enabled_toolsets", "disabled_toolsets", "log_mode_enabled",
+        "user_config", "enabled_toolsets", "disabled_toolsets", "session_role", "log_mode_enabled",
         "interim_assistant_messages_enabled", "needs_progress_queue", "_native_slack_task_cards",
     )
 

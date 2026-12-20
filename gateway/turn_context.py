@@ -75,6 +75,8 @@ class TurnContext:
     voice_consult_turn: bool = False
     voice_consult_silent: bool = False
     enabled_toolsets: Any = None
+    # owner / guest / blocked: the role this turn's tools were assembled for
+    session_role: str = "owner"
     disabled_toolsets: Any = None
     log_mode_enabled: bool = False
     # The chat's resolved display.interim_assistant_messages. Turn-shaped gates (scheduled heartbeat, hold_stream,

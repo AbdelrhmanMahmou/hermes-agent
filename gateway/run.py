@@ -3893,6 +3893,7 @@ class GatewayRunner(
         platform_key: Any = None
         enabled_toolsets: Any = None
         disabled_toolsets: Any = None
+        session_role: Any = None
         resolve_display_setting: Any = None
         progress_mode: Any = None
         progress_grouping: Any = None

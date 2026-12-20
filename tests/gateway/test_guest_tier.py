@@ -8,13 +8,20 @@ def test_guest_gets_the_utility_tier():
     assert toolsets_for_role(GUEST) == UTILITY_TOOLSETS
 
 
-def test_owner_is_not_restricted():
-    assert toolsets_for_role(OWNER) == () and toolsets_for_role(ALLOWED) == ()
+def test_only_the_owner_is_unrestricted():
+    assert toolsets_for_role(OWNER) is None
+    # Someone the gateway admitted is not the owner: the shared tier, never the whole toolset.
+    assert toolsets_for_role(ALLOWED) == UTILITY_TOOLSETS
 
 
 def test_blocked_gets_nothing():
+    # ``()`` is "no tools", and it must not be read as "no restriction" (which is ``None``).
     assert toolsets_for_role(BLOCKED) == ()
-    assert GUEST not in ("", None)
+    assert toolsets_for_role(BLOCKED) is not None
+
+
+def test_an_unknown_role_gets_nothing():
+    assert toolsets_for_role("") == ()
 
 
 def test_the_tier_holds_no_owner_capability():

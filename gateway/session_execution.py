@@ -24,6 +24,7 @@ from gateway.platforms.base import BasePlatformAdapter
 from gateway.session_api_turn import api_runtime_locked
 from gateway.session_policy import active_policy
 from gateway.turn_context import TurnContext
+from gateway.guest_tier import OWNER
 from gateway.user_device_bridge import turn_device
 from hermes_cli.config import cfg_get
 from hermes_cli.config_effective import load_user_config_effective
@@ -213,7 +214,9 @@ class GatewaySessionAgentMixin:
             skip_context_files=skip_context_files,
             # Keep the persona even with minimal context: soul identity is one small file.
             load_soul_identity=not bool(policy and policy.ignore_rules),
-            skip_memory=bool(policy and policy.ignore_rules),
+            # His memory is his: a guest's or a blocked sender's turn is built without it, so
+            # MEMORY.md/USER.md never reach a prompt someone else is talking to.
+            skip_memory=bool(policy and policy.ignore_rules) or (getattr(ctx, "session_role", OWNER) or OWNER) != OWNER,
             pass_session_id=bool(policy and policy.pass_session_id),
             # A local session's frozen budget (`--run-budget` / its profile's agent.run_budget_seconds);
             # None leaves the agent reading the owner's config, as before.
@@ -236,6 +239,9 @@ class GatewaySessionAgentMixin:
         # built into the agent, so turning it on/off or another device attaching rebuilds it.
         device = turn_device(self)
         cache_keys = runner._extract_cache_busting_config(ctx.user_config)
+        # The role is part of the cache key: an agent built for the owner carries his memory and his
+        # tools, so a shared thread must never hand it to a guest (or the other way round).
+        cache_keys = {**cache_keys, "session.role": getattr(ctx, "session_role", OWNER) or OWNER}
         if device:
             cache_keys = {**cache_keys, "user_device.fingerprint": device_fingerprint(device)}
         sig = runner._agent_config_signature(
