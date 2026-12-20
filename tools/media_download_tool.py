@@ -109,9 +109,20 @@ def check_media_download_requirements() -> bool:
 
 
 def _default_dir() -> Path:
+    """Where downloads land: the speaker's own folder when the runtime named one.
+
+    His installation's downloads folder is for a run with no identity at all (the CLI on his own
+    machine). A guest's files go in the guest's own folder, so neither of them lists the other's
+    downloads.
+    """
     from hermes_constants import get_hermes_home
 
-    return Path(get_hermes_home()) / "downloads"
+    shared = Path(get_hermes_home()) / "downloads"
+    try:
+        from gateway.user_scope import scope_from_env
+        return scope_from_env().workspace("downloads", shared=shared)
+    except Exception:
+        return shared
 
 
 def _refusal_reason(stderr: str) -> str:
@@ -209,15 +220,16 @@ def probe(url: str, *, cookies_file: str = "", max_seconds: int = 120) -> dict[s
 def _history_path(target: Path) -> Path:
     """Where this speaker's download history lives: their own space, else the target folder.
 
-    A history is personal, so it is keyed to the identity the runtime exported for this turn; a
-    speaker without one gets the folder's own file rather than somebody else's history.
+    A history is personal, so it is keyed to the identity the runtime exported for this turn. The
+    target folder's own file is used only by a run with no identity at all (the CLI on his own
+    machine); a speaker who may not have a downloads space gets a private one, never the file that
+    would list somebody else's downloads.
     """
     try:
         from gateway.user_scope import scope_from_env
-        own = scope_from_env().probe("downloads")
+        return scope_from_env().workspace("downloads", shared=target) / HISTORY_FILE
     except Exception:
-        own = None
-    return (own / HISTORY_FILE) if own is not None else (target / HISTORY_FILE)
+        return target / HISTORY_FILE
 
 
 def record_download(target: Path, url: str, result: dict[str, Any]) -> None:

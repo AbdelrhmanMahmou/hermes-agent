@@ -25,7 +25,7 @@ ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     ALLOWED: frozenset({"memory", "downloads", "voice", "todos", "utility"}),
     # A guest is someone he admitted and gave the shared utility tier only: reminders, timers,
     # their own list, their own voice. Never his records.
-    GUEST: frozenset({"voice", "utility"}),
+    GUEST: frozenset({"downloads", "voice", "utility"}),
     BLOCKED: frozenset(),
 }
 
@@ -119,6 +119,31 @@ class UserScope:
             return self.guard(kind)
         except ScopeRefusal:
             return None
+
+    def shared_space_ok(self) -> bool:
+        """Whether this run may use the installation's own folders.
+
+        A run with no exported identity is the owner at his own machine (the CLI, the desktop, a
+        cron job): there is nobody else it could belong to. A run that names somebody - the
+        gateway's turn for a person - uses that person's space only.
+        """
+        return str(self.identity.user_id or "") in ("", "unknown")
+
+    def workspace(self, kind: str, shared: Optional[Path] = None) -> Path:
+        """The folder this speaker's ``kind`` files go in.
+
+        Their own space when they have one; the installation's folder (``shared``) only for a run
+        with no identity at all. A speaker who may not have the kind gets a private folder of their
+        own instead - never somebody else's, which would show them files they cannot see.
+        """
+        if shared is not None and self.shared_space_ok():
+            return Path(shared)
+        own = self.probe(kind)
+        if own is not None:
+            return own
+        private = self.root / kind
+        private.mkdir(parents=True, exist_ok=True)
+        return private
 
     def guard(self, kind: str) -> Path:
         """The path for ``kind``; raises ``ScopeRefusal`` (logged) when it is not the speaker's."""
