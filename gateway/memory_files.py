@@ -24,12 +24,15 @@ map. Nothing here reads the network or a model, and nothing writes outside *root
 from __future__ import annotations
 
 import dataclasses
+import logging
 import re
 import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Optional
+
+logger = logging.getLogger(__name__)
 
 KINDS = {
     "person": "entities/people",
@@ -140,6 +143,7 @@ def parse(text: str, *, path: str = "") -> Note:
                 loaded = yaml.safe_load(header) or {}
                 meta = loaded if isinstance(loaded, dict) else {}
             except Exception:
+                logger.debug("memory_files.parse swallowed an exception", exc_info=True)
                 meta = {}
     aliases = meta.get("aliases") or []
     note = Note(
