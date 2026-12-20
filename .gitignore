@@ -368,3 +368,9 @@ apps/desktop/.dist-build*
 /vendor/well-architected/packages/*/dist/
 /vendor/well-architected/packages/*/*.tsbuildinfo
 /vendor/well-architected/.wa-build.lock
+
+# The vendored framework is a copy of upstream: a local ignore pattern must never drop a file
+# from it again (an `export*` rule silently removed a source file the CLI cannot build without).
+!vendor/well-architected/**
+/vendor/well-architected/node_modules/
+/vendor/well-architected/packages/*/dist/

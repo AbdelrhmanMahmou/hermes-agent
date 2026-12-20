@@ -65,15 +65,35 @@ def build() -> None:
     else:
         os.close(fd)
         try:
-            for command in (["npm", "ci", "--no-audit", "--no-fund"], ["npm", "run", "build"]):
+            for command in (_install_command(), ["npm", "run", "build"]):
                 print(f"wa: {' '.join(command)} (first run, vendor/well-architected)", file=sys.stderr)
-                done = subprocess.run(command, cwd=VENDOR)
+                done = subprocess.run(command, cwd=VENDOR, check=False)
                 if done.returncode != 0:
                     die(f"{' '.join(command)} failed with exit {done.returncode}")
         finally:
             LOCK.unlink(missing_ok=True)
     if not CLI.is_file():
         die(f"the build finished without writing {CLI.relative_to(REPO)}")
+
+
+def _install_command() -> list[str]:
+    """Install the vendored tree the way its own lockfile asks for.
+
+    ``npm ci`` refuses to run without a lockfile, and the vendored tree is a copy of the upstream
+    archive: if upstream carries a pnpm lock, npm cannot install it at all. Pick by what is there
+    rather than assuming npm.
+    """
+    if (VENDOR / "pnpm-lock.yaml").is_file():
+        return ["pnpm", "install", "--frozen-lockfile"]
+    if (VENDOR / "yarn.lock").is_file():
+        return ["yarn", "install", "--frozen-lockfile"]
+    if (VENDOR / "package-lock.json").is_file() or (VENDOR / "npm-shrinkwrap.json").is_file():
+        return ["npm", "ci", "--no-audit", "--no-fund"]
+    # No lockfile was vendored: install from package.json, and say so, because that build is
+    # reproducible only through the ref VENDORED.md records.
+    print("wa: no lockfile in vendor/well-architected; installing from package.json",
+          file=sys.stderr)
+    return ["npm", "install", "--no-audit", "--no-fund"]
 
 
 def main(argv: list[str]) -> int:
