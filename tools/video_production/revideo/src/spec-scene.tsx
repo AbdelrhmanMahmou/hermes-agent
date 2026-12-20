@@ -52,9 +52,9 @@ function sceneFor(entry: SceneSpec, index: number) {
     const pointerRef = createRef<Line>();
     const pointerHead = createRef<Line>();
 
-    const cardY = index % 2 === 0 ? -H * 0.26 : -H * 0.30;
-    const artY = H * 0.16;
-    const artW = W * 0.72;
+    const cardY = index % 2 === 0 ? -H * 0.30 : -H * 0.34;
+    const artY = H * 0.02;
+    const artW = W * 0.80;
     const counterValue = counter?.number ?? 0;
 
     view.add(
@@ -64,7 +64,7 @@ function sceneFor(entry: SceneSpec, index: number) {
         <Rect
           ref={card}
           width={W * 0.84}
-          height={H * 0.24}
+          height={H * 0.20}
           radius={index % 2 === 0 ? 48 : 18}
           fill={CARD}
           stroke={ACCENT}
@@ -90,60 +90,60 @@ function sceneFor(entry: SceneSpec, index: number) {
         {bars?.values?.map((value, barIndex) => (
           <Rect
             ref={barRefs[barIndex]}
-            width={artW * 0.12}
+            width={artW * 0.13}
             height={0}
             radius={10}
             fill={ACCENT}
             x={-artW / 2 + artW * 0.16 * barIndex + artW * 0.08}
-            y={artY + H * 0.10}
+            y={artY + H * 0.16}
           />
         ))}
         {bars?.values?.map((value, barIndex) => (
           <Txt
             ref={barLabels[barIndex]}
             text={String(bars.labels?.[barIndex] ?? '')}
-            fontSize={34}
+            fontSize={54}
             fill={INK}
             fontFamily={FONT}
             opacity={0}
             x={-artW / 2 + artW * 0.16 * barIndex + artW * 0.08}
-            y={artY + H * 0.15}
+            y={artY + H * 0.285}
           />
         ))}
 
         {icons?.labels?.map((label, rowIndex) => (
-          <>
+          <Layout>
             <Circle
               ref={iconDots[rowIndex]}
-              width={46}
-              height={46}
+              width={64}
+              height={64}
               fill={ACCENT}
               opacity={0}
-              x={artW / 2 - 30}
-              y={artY - H * 0.03 + rowIndex * H * 0.075}
+              x={artW / 2 - 24}
+              y={artY - H * 0.02 + rowIndex * H * 0.095}
             />
             <Txt
               ref={iconRows[rowIndex]}
               text={label}
-              fontSize={40}
+              fontSize={62}
               fill={INK}
               fontFamily={FONT}
               textAlign={'right'}
               direction={'rtl'}
-              width={artW - 70}
+              width={artW - 110}
               opacity={0}
-              x={artW / 2 - 70}
-              y={artY - H * 0.03 + rowIndex * H * 0.075}
+              x={0}
+              y={artY - H * 0.02 + rowIndex * H * 0.095}
             />
-          </>
+          </Layout>
         ))}
 
         {mockup ? (
           <>
             <Rect
               ref={mockRef}
-              width={W * 0.44}
-              height={H * 0.30}
+              width={W * 0.52}
+              height={H * 0.26}
               radius={36}
               fill={'#101419'}
               stroke={ACCENT}
@@ -153,7 +153,7 @@ function sceneFor(entry: SceneSpec, index: number) {
             />
             <Rect
               ref={mockInner}
-              width={W * 0.34}
+              width={W * 0.40}
               height={0}
               radius={18}
               fill={ACCENT}
@@ -167,7 +167,7 @@ function sceneFor(entry: SceneSpec, index: number) {
           <Txt
             ref={counterRef}
             text={'0'}
-            fontSize={140}
+            fontSize={210}
             fill={ACCENT}
             fontFamily={FONT}
             opacity={0}
@@ -210,7 +210,7 @@ function sceneFor(entry: SceneSpec, index: number) {
       title().opacity(1, 0.5, easeOutCubic),
       rule().width(W * 0.62, 0.5, easeOutCubic),
       ...barRefs.map((bar, barIndex) =>
-        bar().height((H * 0.20 * (values[barIndex] ?? 0)) / peak, 0.5, easeOutCubic),
+        bar().height((H * 0.26 * (values[barIndex] ?? 0)) / peak, 0.5, easeOutCubic),
       ),
       ...barLabels.map(label => label().opacity(1, 0.3, easeOutCubic)),
       ...iconDots.map((dot, rowIndex) =>
