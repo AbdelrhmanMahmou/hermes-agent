@@ -255,6 +255,9 @@ COMMAND_REGISTRY: list[CommandDef] = [
                # (#98330 review).
                desktop_subcommands=("pending", "approve", "reject", "diff",
                                     "approval")),
+    CommandDef("share", "Share a note with anyone, with named people or with a group, or make it private again",
+               "Context", aliases=("unshare",),
+               args_hint="<note> anyone|people <id>…|group|private", gateway_only=True),
     CommandDef("memory", "Review pending memory writes / toggle the approval gate",
                "Tools & Skills", args_hint="[pending|approve|reject|approval] [id|on|off]",
                subcommands=("pending", "approve", "reject", "approval")),

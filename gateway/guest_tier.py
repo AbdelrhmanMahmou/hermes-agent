@@ -83,6 +83,11 @@ def role_for_source(source: Any, config: Optional[dict] = None, platform_key: st
     return GUEST if authorized else BLOCKED
 
 
+def identity_for_source(source: Any, config: Optional[dict] = None, platform_key: str = ""):
+    """The speaker's ``Identity``, with the owner's own handles taken from the configuration."""
+    return resolve_identity(source, owner_ids=owner_ids(config, platform_key))
+
+
 def guest_toolsets(enabled: Optional[list[str]], disabled: Optional[list[str]],
                    *, quiet_mode: bool = True) -> list[str]:
     """The utility toolsets that sit wholly inside what this platform already enables.

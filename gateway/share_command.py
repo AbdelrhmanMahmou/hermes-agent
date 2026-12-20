@@ -1,0 +1,162 @@
+"""Marking a record shareable from the chat he is in, and private again.
+
+The rules existed (``gateway/sharing.py``) with no way to use them: every note was private and
+stayed private because nothing could say otherwise. This is the way in: one command names a note
+and who may see it.
+
+    /share <the note> anyone                  - anybody who asks
+    /share <the note> people <id> [<id> ...]  - only these people, by their own id on the platform
+    /share <the note> group [<chat id>]       - only inside that group (this chat, when it is one)
+    /share <the note> private                 - back to private
+    /unshare <the note>                       - the same as private
+
+A note is found by its id, its title, or the words it holds; the answer never confirms a note the
+asker could not already see, and a name that matches nothing reads exactly like an empty result.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Optional
+
+from gateway.sharing import ANYONE, GROUP, PEOPLE, PRIVATE, SharingStore
+from gateway.user_scope import OWNER
+
+# The same words a miss and a refusal use everywhere else: nothing here may confirm that a record
+# exists to someone who may not see it.
+NOTHING_THERE = "مفيش حاجة بالاسم ده."
+
+USAGE = ("استخدم: /share <الحاجة> anyone | people <id> [<id> …] | group [<chat id>] | private\n"
+         "و/unshare <الحاجة> ترجّعها خاصة.")
+
+_ANYONE_WORDS = {"anyone", "any", "everyone", "all", "الكل", "أي-حد", "اي-حد"}
+_PRIVATE_WORDS = {"private", "none", "off", "خاص", "خاصة", "خاصه"}
+_GROUP_WORDS = {"group", "here", "الجروب", "جروب"}
+_PEOPLE_WORDS = {"people", "person", "with", "ناس", "ل"}
+
+# Ids are whatever the platform uses for a person; a comma or a space separates them.
+_ID_SPLIT = re.compile(r"[,\s]+")
+
+
+@dataclass(frozen=True)
+class ShareRequest:
+    item: str
+    scope: str
+    people: tuple[str, ...] = ()
+    group: str = ""
+
+
+def parse_share(arg: str, *, chat_id: str = "", chat_type: str = "") -> Optional[ShareRequest]:
+    """The request in ``arg``, or None when it does not name a note and an audience.
+
+    The audience is the last part of the line, so a note whose own name holds a word like "group"
+    is still reachable: only the trailing words are read as the audience.
+    """
+    words = (arg or "").split()
+    if not words:
+        return None
+    in_group = str(chat_type or "").lower() in {"group", "channel", "thread"}
+
+    def rest(count: int) -> str:
+        return " ".join(words[:-count]).strip()
+
+    # people <id> [<id> ...]
+    for index, word in enumerate(words):
+        if word.lower() in _PEOPLE_WORDS and index > 0:
+            people = tuple(part for part in _ID_SPLIT.split(" ".join(words[index + 1:])) if part)
+            item = " ".join(words[:index]).strip()
+            if item and people:
+                return ShareRequest(item, PEOPLE, people=people)
+    # @id ... : the platform's own way of naming someone
+    if len(words) > 1 and all(word.startswith("@") for word in words[1:]):
+        item = words[0]
+        people = tuple(word.lstrip("@") for word in words[1:] if word.lstrip("@"))
+        if people:
+            return ShareRequest(item, PEOPLE, people=people)
+    # group <chat id>: the id follows the word, so the audience is two words long
+    if len(words) >= 3 and words[-2].lower() in _GROUP_WORDS:
+        item = " ".join(words[:-2]).strip()
+        if item:
+            return ShareRequest(item, GROUP, group=words[-1])
+    last = words[-1].lower().lstrip("@")
+    if last in _ANYONE_WORDS:
+        item = rest(1)
+        return ShareRequest(item, ANYONE) if item else None
+    if last in _PRIVATE_WORDS:
+        item = rest(1)
+        return ShareRequest(item, PRIVATE) if item else None
+    if last in _GROUP_WORDS:
+        item = rest(1)
+        if not item:
+            return None
+        if in_group and chat_id:
+            return ShareRequest(item, GROUP, group=str(chat_id))
+        return ShareRequest(item, GROUP)  # a group id is required, and the reply asks for it
+    return None
+
+
+def find_note(root: Optional[Path], item: str):
+    """``(note, candidates)``: the one note the words name, or the notes they could mean."""
+    if root is None or not str(item or "").strip():
+        return None, []
+    from gateway import memory_files
+    every = memory_files.notes(Path(root))
+    wanted = memory_files.slug(item)
+    for note in every:
+        if note.id == wanted or note.id == item.strip():
+            return note, []
+    lowered = str(item).strip().lower()
+    by_title = [note for note in every
+                if lowered in (note.title or "").lower() or lowered in [a.lower() for a in note.aliases]]
+    if len(by_title) == 1:
+        return by_title[0], []
+    hits = memory_files.search(Path(root), item, limit=6)
+    if len(hits) == 1:
+        return hits[0], []
+    return None, (by_title or hits)
+
+
+def _describe(request: ShareRequest, note, *, chat_id: str) -> str:
+    title = (getattr(note, "title", "") or getattr(note, "id", "")) if note is not None else request.item
+    if request.scope == ANYONE:
+        return f"تمام — «{title}» بقت متاحة لأي حد يسأل عنها."
+    if request.scope == PEOPLE:
+        return f"تمام — «{title}» بقت متاحة لـ {', '.join(request.people)} بس."
+    if request.scope == GROUP:
+        if not request.group:
+            return "قولي الجروب: /share <الحاجة> group <chat id>."
+        where = "الجروب ده" if str(request.group) == str(chat_id) else f"الجروب {request.group}"
+        return (f"تمام — «{title}» بقت متاحة جوّه {where} بس. "
+                "برّه الجروب مش هتظهر لحد، ولا للي بيشاركك الجروب لو سأل لوحده.")
+    return f"تمام — «{title}» رجعت خاصة. مفيش حد بيشوفها غيرك."
+
+
+def handle_share(arg: str, *, role: str, source, memory_root: Optional[Path],
+                 store: SharingStore, chat_id: str = "", chat_type: str = "") -> str:
+    """Run one /share or /unshare line. The reply is the whole result: nothing else is written."""
+    if role != OWNER:
+        # A command, not a record: saying it is the owner's tells the asker nothing about data.
+        return "الأمر ده للمالك بس."
+    request = parse_share(arg, chat_id=chat_id, chat_type=chat_type)
+    if request is None:
+        return USAGE
+    if request.scope == GROUP and not request.group:
+        return "قولي الجروب: /share <الحاجة> group <chat id>."
+    note, candidates = find_note(memory_root, request.item)
+    if note is None:
+        if not candidates:
+            return NOTHING_THERE
+        names = "، ".join(sorted({(c.title or c.id) for c in candidates})[:5])
+        return f"فيه أكتر من حاجة بالاسم ده: {names}. حدد أكتر."
+    item_id = getattr(note, "id", "") or request.item
+    if request.scope == ANYONE:
+        store.share_with_anyone(item_id)
+    elif request.scope == PEOPLE:
+        store.share_with_people(item_id, request.people)
+    elif request.scope == GROUP:
+        store.share_with_group(item_id, request.group)
+    else:
+        store.make_private(item_id)
+    return _describe(request, note, chat_id=chat_id)

@@ -24,9 +24,10 @@ from gateway.platforms.base_log_safety import _log_safe_path, describe_proxy_err
 from gateway.platforms.base_image_sniff import _looks_like_image
 from gateway.platforms.base_media_flags import pad_inline_flags
 from gateway.platforms.reply_context import assemble as assemble_reply_context
+from gateway.platforms.reply_context import memory_root as reply_memory_root
 from gateway.pending_menu import take_pending
 from gateway.sharing import SharingStore
-from gateway.user_scope import UserScope, resolve_identity
+from gateway.user_scope import BLOCKED, UserScope
 from gateway.platforms.voice_intent import copyable_part, decide_reply_register
 from gateway.platforms.base_kanban_media import _kanban_attachment_roots, _kanban_board_db_paths
 from gateway.run_plugin_rewire import snapshot_platform_factories, wire_platform_handlers
@@ -3986,6 +3987,21 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         from gateway.platforms.base_auto_tts import synthesize_auto_tts
         return await synthesize_auto_tts(self, text_content, source, build_auto_tts_output_path)
 
+    def _reply_scope(self, source) -> UserScope:
+        """The speaker's own space, resolved the way the turn resolves it.
+
+        The owner's handles come from the configuration (``HERMES_OWNER_ID`` and the home channel),
+        so the owner keeps his own space here even on an install that never set the env var.
+        """
+        from gateway.guest_tier import identity_for_source
+        try:
+            from gateway.run import _load_gateway_config, _platform_config_key
+            config = _load_gateway_config()
+            platform_key = _platform_config_key(source.platform)
+        except Exception:
+            config, platform_key = {}, str(getattr(source, "platform", "") or "")
+        return UserScope(identity_for_source(source, config, platform_key))
+
     def _project_record_root(self) -> Optional[Path]:
         """The checkout whose comments/ folder documents this project, when there is one."""
         candidate = Path(__file__).resolve().parents[2]
@@ -4014,8 +4030,14 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         text = getattr(event, "text", "") or ""
         # Every durable read is scoped to the speaker; a refusal narrows the context, never widens it.
         # Scoped reads: a refusal is a silent miss for the asker and a log line for the owner.
-        scope = UserScope(resolve_identity(event.source))
+        scope = self._reply_scope(event.source)
         memory_dir = scope.probe("memory")
+        if memory_dir is None and scope.identity.role != BLOCKED:
+            # No memory space of their own: a note the owner shared with them, or with this group,
+            # must still reach them. The search runs over the installation's notes and the sharing
+            # rules decide note by note - everything else stays invisible, and a refusal reads
+            # exactly like a note that was never there. A blocked sender gets nothing at all.
+            memory_dir = reply_memory_root()
         project_dir = scope.probe("project") if self._project_record_root() else None
         group_id = getattr(event.source, "chat_id", None) if getattr(
             event.source, "chat_type", "dm") in {"group", "channel", "thread"} else None
