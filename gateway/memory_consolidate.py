@@ -226,6 +226,6 @@ def run_if_due(
         if last and moment - last < float(min_interval_hours) * 3600.0:
             return None
         return run(root, now=moment)
-    except Exception as exc:  # a memory repair must never take the process down
-        logger.debug("memory consolidation skipped: %s", exc)
+    except Exception:  # a memory repair must never take the process down
+        logger.debug("memory consolidation skipped", exc_info=True)
         return None
