@@ -1505,6 +1505,24 @@ def _iter_shell_command_starts(command: str):
             starts.append(end)
 
 
+@functools.lru_cache(maxsize=8)
+def _shell_command_starts(command: str) -> tuple[int, ...]:
+    """Every real command start of *command*, found once per text.
+
+    Each scanner pass runs the same text through the same start finder (the hardline floor, the
+    dangerous patterns, payload marking), and every pass re-lexed the whole text: a benign 175-line
+    script spent its whole scan budget re-reading itself and was refused as "too complex to scan
+    fully". The finder is pure in its argument, so its result is cached per text.
+    """
+    return tuple(_iter_shell_command_starts(command))
+
+
+@functools.lru_cache(maxsize=8)
+def _shell_command_word_spans(command: str) -> tuple[tuple[int, int, str], ...]:
+    """`_iter_shell_command_word_spans` for *command*, computed once per text (same reason)."""
+    return tuple(_iter_shell_command_word_spans(command))
+
+
 def _mark_command_starts(command: str, marker: str = "\n", skip=()) -> str:
     """Insert *marker* (a newline) before each real (quote-aware) command start.
     ``\\n`` is already a ``_CMDPOS`` separator, so this exposes subshell ``(cmd)`` and brace-group
@@ -1512,7 +1530,7 @@ def _mark_command_starts(command: str, marker: str = "\n", skip=()) -> str:
     quoted-prose false positives that adding ``(`` / ``{`` to ``_CMDPOS`` would cause: starts inside
     quotes are never produced, so ``--title "block (reboot)"`` is left as-is."""
     skip_starts = [a for a, _ in skip]  # sorted, non-overlapping spans
-    offsets = sorted(o for o in _iter_shell_command_starts(command) if o > 0 and not (
+    offsets = sorted(o for o in _shell_command_starts(command) if o > 0 and not (
         (k := bisect.bisect_right(skip_starts, o) - 1) >= 0 and o < skip[k][1]))
     return _splice(command, [(o, o, marker) for o in offsets]) if offsets else command
 
@@ -1520,7 +1538,7 @@ def _mark_command_starts(command: str, marker: str = "\n", skip=()) -> str:
 def _iter_shell_command_word_spans(command: str):
     """Yield command-position words that may be executable names."""
     from approval.detection.wrappers import _is_query_option
-    for pos in _iter_shell_command_starts(command):
+    for pos in _shell_command_starts(command):
         wrapper, positionals = None, 0
         options, skip_arg = True, False
         while pos < len(command):

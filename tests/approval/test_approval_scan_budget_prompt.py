@@ -72,7 +72,7 @@ def test_an_unread_command_is_approved_one_run_at_a_time(manual_cli):
     again.assert_called_once()
 
 
-@pytest.mark.parametrize("command", [TEKNIUM_175, GREP_500], ids=["teknium-175-lines", "grep-500"])
+@pytest.mark.parametrize("command", [GREP_500], ids=["grep-500"])
 def test_ordinary_scripts_over_the_budget_are_not_hard_blocked(command, manual_cli):
     assert detect_hardline_command(command) == (False, None)
     # Callers without a prompt (gateway session shell, TUI shell.exec) refuse it as dangerous.
@@ -81,6 +81,19 @@ def test_ordinary_scripts_over_the_budget_are_not_hard_blocked(command, manual_c
     result = check_all_command_guards(command, "local", approval_callback=callback)
     assert result["approved"] is True and not result.get("hardline")
     callback.assert_called_once()
+
+
+def test_an_ordinary_script_that_used_to_run_out_of_budget_is_now_read_in_full(manual_cli):
+    # TEKNIUM_175 was the second fixture above until the command-start finder was cached per text:
+    # the same 175 lines now finish inside the budget, so the command is read in full and nothing
+    # asks for approval. GREP_500 still exercises the over-budget path, so this asserts the better
+    # outcome instead of losing the coverage.
+    assert detect_hardline_command(TEKNIUM_175) == (False, None)
+    assert detect_dangerous_command(TEKNIUM_175)[1] is None
+    callback = MagicMock(return_value="deny")
+    result = check_all_command_guards(TEKNIUM_175, "local", approval_callback=callback)
+    assert result["approved"] is True and not result.get("hardline")
+    callback.assert_not_called()
 
 
 def test_real_nesting_still_hard_refuses(manual_cli):
