@@ -20,6 +20,7 @@ def test_the_tool_is_registered():
 
 def test_list_shows_only_installed_arabic_voices(monkeypatch):
     monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
+    monkeypatch.setattr(tool, "piper_voices", lambda: {})
     monkeypatch.setattr(tool, "command_voices", lambda: {})
     monkeypatch.setattr("tools.tts_tool._load_tts_config", lambda: {"provider": "edge"})
     result = json.loads(tool.voice_tool("list"))
@@ -50,6 +51,7 @@ def test_audition_needs_text(monkeypatch):
 
 
 def test_current_reports_the_engine_and_the_command_voices(monkeypatch):
+    monkeypatch.setattr(tool, "piper_voices", lambda: {})
     monkeypatch.setattr(tool, "command_voices", lambda: {"masry": "edge-tts ..."})
     monkeypatch.setattr("tools.tts_tool._load_tts_config",
                         lambda: {"provider": "masry", "edge": {"voice": "ar-EG-ShakirNeural"}})
@@ -60,6 +62,7 @@ def test_current_reports_the_engine_and_the_command_voices(monkeypatch):
 
 def test_an_engine_that_refuses_to_speak_is_reported_not_raised(monkeypatch):
     monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
+    monkeypatch.setattr(tool, "piper_voices", lambda: {})
     monkeypatch.setattr(tool, "command_voices", lambda: {})
     monkeypatch.setattr("tools.tts_tool._load_tts_config", lambda: {})
 
@@ -90,3 +93,52 @@ def test_set_writes_a_scenario_not_the_global_default(monkeypatch):
     assert result["scope"] == "narration"
     assert saved["tts"]["scenarios"]["narration"]["voice"] == "ar-EG-SalmaNeural"
     assert "voice" not in saved["tts"].get("edge", {})
+
+
+def test_the_fallback_is_named_in_the_result(monkeypatch, tmp_path):
+    """A fallback engine must never be silent: he has to know which voice he heard."""
+    model = tmp_path / "ar_JO-kareem-medium.onnx"
+    model.write_bytes(b"not a real model")
+    monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
+    monkeypatch.setattr(tool, "command_voices", lambda: {})
+    monkeypatch.setattr(tool, "piper_voices", lambda: {"ar_JO-kareem-medium": str(model)})
+    monkeypatch.setattr("tools.tts_tool._load_tts_config", lambda: {})
+
+    def failing(**kwargs):
+        raise RuntimeError("NoAudioReceived")
+
+    monkeypatch.setattr("tools.tts_tool.text_to_speech_tool", failing)
+    monkeypatch.setattr(tool, "speak_with_piper", lambda model, text, out, speed=1.0: out.write_bytes(b"x") or out)
+    monkeypatch.setattr(tool, "audio_is_audible", lambda path: True)
+    result = json.loads(tool.voice_tool("audition", voice="ar-EG-ShakirNeural", text="أهلاً"))
+    assert result["success"] is True
+    assert result["fallback"] is True
+    assert result["engine"] == "piper"
+    assert "NoAudioReceived" in result["primary_failure"]
+    assert "MIT" in result["licence"]
+
+
+def test_no_fallback_and_no_voice_is_a_plain_refusal(monkeypatch):
+    monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
+    monkeypatch.setattr(tool, "command_voices", lambda: {})
+    monkeypatch.setattr(tool, "piper_voices", lambda: {})
+    monkeypatch.setattr("tools.tts_tool._load_tts_config", lambda: {})
+    monkeypatch.setattr("tools.tts_tool.text_to_speech_tool",
+                        lambda **kw: (_ for _ in ()).throw(RuntimeError("down")))
+    result = tool.voice_tool("audition", voice="ar-EG-ShakirNeural", text="أهلاً")
+    assert "مفيش صوت محلي" in result
+    assert "صامت" in result
+
+
+def test_a_silent_file_from_the_primary_engine_is_not_success(monkeypatch, tmp_path):
+    monkeypatch.setattr(tool, "edge_voices", lambda prefix="": INSTALLED)
+    monkeypatch.setattr(tool, "command_voices", lambda: {})
+    monkeypatch.setattr(tool, "piper_voices", lambda: {})
+    monkeypatch.setattr("tools.tts_tool._load_tts_config", lambda: {})
+    silent = tmp_path / "silent.wav"
+    silent.write_bytes(b"x")
+    monkeypatch.setattr("tools.tts_tool.text_to_speech_tool",
+                        lambda **kw: json.dumps({"success": True, "file_path": str(silent), "provider": "edge"}))
+    monkeypatch.setattr(tool, "audio_is_audible", lambda path: False)
+    result = tool.voice_tool("audition", voice="ar-EG-ShakirNeural", text="أهلاً")
+    assert "صامت" in result or "مفيش صوت محلي" in result

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any, Optional
 
@@ -50,6 +51,56 @@ VOICE_SCHEMA: dict[str, Any] = {
 }
 
 _EDGE_ARABIC = ("ar-EG-ShakirNeural", "ar-EG-SalmaNeural", "ar-SA-HamedNeural", "ar-SA-ZariyahNeural")
+# The fallback: piper runs offline, needs no key, and the engine itself is MIT. The voice
+# MODEL's training-data licence is a separate question and is reported, not assumed.
+PIPER_LICENCE = ("المحرّك piper رخصته MIT. ملف الصوت نفسه (ar_JO-kareem) مصدر بياناته في "
+                 "MODEL_CARD بيقول «See URL» من غير رخصة صريحة — ده قرارك للاستخدام التجاري.")
+
+
+def piper_voices() -> dict[str, str]:
+    """The local piper voices on this machine: name -> the .onnx file."""
+    import os
+
+    root = Path(os.environ.get("HERMES_PIPER_VOICES") or (Path.home() / ".hermes" / "voices"))
+    if not root.is_dir():
+        return {}
+    return {path.stem: str(path) for path in sorted(root.glob("*.onnx"))}
+
+
+def speak_with_piper(model: Path, text: str, out_path: Path, *, speed: float = 1.0) -> Path:
+    """Speak offline with piper. Raises rather than returning a file that is not there."""
+    import shutil
+    import subprocess
+    import sys
+
+    binary = shutil.which("piper") or str(Path(sys.executable).with_name("piper"))
+    if not Path(binary).is_file() and not shutil.which("piper"):
+        raise RuntimeError("piper مش متنصّب")
+    length = max(0.5, min(2.0, float(speed or 1.0)))
+    done = subprocess.run(
+        [binary, "--model", str(model), "--output_file", str(out_path),
+         "--length_scale", f"{1.0 / length:.3f}"],
+        input=text, capture_output=True, text=True, timeout=180, check=False)
+    if done.returncode != 0 or not out_path.is_file():
+        tail = (done.stderr or "").strip().splitlines()[-3:]
+        raise RuntimeError("piper فشل: " + " | ".join(tail))
+    return out_path
+
+
+def audio_is_audible(path: Path) -> bool:
+    """Measured, not assumed: a stream that exists is not audio that plays."""
+    import subprocess
+
+    done = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-i", str(path), "-af", "volumedetect", "-f", "null", "-"],
+        capture_output=True, text=True, timeout=120, check=False)
+    for line in (done.stderr or "").splitlines():
+        if "mean_volume:" in line:
+            try:
+                return float(line.split("mean_volume:")[1].split("dB")[0].strip()) > -50.0
+            except (IndexError, ValueError):
+                return False
+    return False
 
 
 def _edge_command() -> list[str]:
@@ -142,6 +193,7 @@ def voice_tool(action: str, voice: str = "", text: str = "", speed: Optional[flo
             "arabic_voices": arabic or [name for name in _EDGE_ARABIC if name in installed],
             "total_installed": len(installed),
             "command_voices": sorted(command_voices()),
+            "local_fallback_voices": sorted(piper_voices()),
             "scenarios": scenario_voices(config),
             "note": "اللي مش في القائمة مش متنصّب — مش هقترح صوت مش موجود.",
         }, ensure_ascii=False)
@@ -171,19 +223,39 @@ def voice_tool(action: str, voice: str = "", text: str = "", speed: Optional[flo
             }, ensure_ascii=False)
         if speed:
             args["speed"] = float(speed)
+        failure = ""
         try:
             raw = text_to_speech_tool(voice_id=voice, **args)
-        except Exception as exc:  # the engine raising is a refusal to speak, not a crash of ours
-            return tool_error(f"الصوت «{voice}» مردّش صوت: {exc}")
-        try:
             spoken = json.loads(raw)
-        except (TypeError, ValueError):
-            return tool_error(f"مخرجات محرّك الصوت مش مفهومة: {str(raw)[:200]}")
-        if not spoken.get("success"):
-            return tool_error(str(spoken.get("error") or "الصوت مشتغلش."))
-        return json.dumps({"success": True, "voice": voice, **{
-            key: spoken.get(key) for key in ("file_path", "provider", "chunk_count")}},
-            ensure_ascii=False)
+            if spoken.get("success") and spoken.get("file_path") and audio_is_audible(
+                    Path(spoken["file_path"])):
+                return json.dumps({"success": True, "engine": spoken.get("provider") or "edge",
+                                   "voice": voice, "fallback": False, **{
+                                       key: spoken.get(key) for key in ("file_path", "chunk_count")}},
+                                  ensure_ascii=False)
+            failure = str(spoken.get("error") or "الملف اللي رجع مش مسموع")
+        except Exception as exc:  # the engine raising is a refusal to speak, not a crash of ours
+            failure = str(exc)
+
+        # the fallback is named in the answer, never silent
+        local = piper_voices()
+        if not local:
+            return tool_error(f"الصوت «{voice}» مردّش صوت ({failure})، ومفيش صوت محلي بديل "
+                              "متنصّب. مش هرجّع ملف صامت وأقول نجح.")
+        name, model = next(iter(local.items()))
+        target = Path(tempfile.mkdtemp(prefix="voice-")) / f"{name}.wav"
+        try:
+            speak_with_piper(Path(model), text, target, speed=float(speed or 1.0))
+        except Exception as exc:
+            return tool_error(f"الصوت الأساسي فشل ({failure}) والبديل المحلي فشل كمان: {exc}")
+        if not audio_is_audible(target):
+            return tool_error("الملف اللي اتولد صامت — مرفوض، مش نجاح.")
+        return json.dumps({
+            "success": True, "engine": "piper", "voice": name, "fallback": True,
+            "file_path": str(target), "primary_failure": failure,
+            "licence": PIPER_LICENCE,
+            "note": "الصوت الأساسي فشل، فاتكلم الصوت المحلي ده. قلتلك عشان تعرف اللي سمعته.",
+        }, ensure_ascii=False)
 
     if action == "set":
         if not voice:
