@@ -22,6 +22,7 @@ UTILITY_TOOLSETS: tuple[str, ...] = (
     "cronjob",        # their own scheduled tasks, scoped to their chat
     "reminder",       # their own timers and prayer nudges, in their own space
     "free_games",     # public store feeds; the daily setting is their own
+    "brief",          # public sources, their own schedule and their own learning
     "todo",           # their own list
     "search",         # the open web
     "web",            # search and page extraction

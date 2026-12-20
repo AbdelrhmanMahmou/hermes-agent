@@ -99,6 +99,7 @@ _TOOL_MODULES: tuple[str, ...] = (
     "tools.delegate_task_tool",
     "tools.discord_tool",
     "tools.drive_preview_tool",
+    "tools.brief_tool",
     "tools.builtin.files.tool",
     "tools.focus_pane_tool",
     "tools.free_games_tool",

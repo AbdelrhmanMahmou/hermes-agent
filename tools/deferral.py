@@ -443,7 +443,11 @@ _DIRECT_SURFACE_TOOLSETS = CLIENT_SURFACE_TOOLSETS | TOOLSET_SESSION_PLATFORMS.k
 
 # Event-triggered tools deferred BY DEFAULT (a catalog stub suffices). Keep the curated
 # list in DEFAULT_CONFIG so config discovery and runtime behavior cannot drift. An explicit
-_DEFAULT_DEFERRED_TOOLS: frozenset[str] = frozenset(DEFAULT_CONFIG["tools"]["tool_search"]["defer"])
+# `brief` is set up once and then runs on its own: a cold surface, so it stays out of every call's
+# tools[] until it is used, like browser_vault. Named here because config_defaults.py is at its cap.
+_DEFAULT_DEFERRED_TOOLS: frozenset[str] = (
+    frozenset(DEFAULT_CONFIG["tools"]["tool_search"]["defer"]) | {"brief"}
+)
 
 
 def is_deferrable_tool_name(name: str, defer_tools: Optional[frozenset] = None) -> bool:

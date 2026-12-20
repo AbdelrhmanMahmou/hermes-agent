@@ -47,6 +47,7 @@ _HERMES_CORE_TOOLS = [
     "cronjob_manage",
     "reminder",
     "free_games",
+    "brief",  # rides deferred by default (tools.tool_search.defer): set up once, then runs on its own
     "kanban_show", "kanban_list",
     "kanban_complete", "kanban_block", "kanban_request_review",
     "kanban_request_changes",
@@ -147,6 +148,10 @@ TOOLSETS = {
         "Games that are free to keep right now across the stores, with the claim page and the "
         "last day of each offer, and the daily list",
         ["free_games"],
+    ),
+    "brief": _ts(
+        "The daily brief from declared sources - what is worth his attention, at the moment he chose",
+        ["brief"],
     ),
     "file": _ts(
         "File manipulation tools: read, write, patch (with fuzzy matching), and "

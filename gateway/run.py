@@ -4144,7 +4144,7 @@ def _start_gateway_housekeeping(
         housekeeping_media_caches, housekeeping_paste_sweep, housekeeping_settled_results,
         housekeeping_scratch_prune, maybe_post_auto_prune_prompt, tend_reserve)
     from gateway.run_housekeeping_memory import consolidate_memory_files
-    from gateway.run_housekeeping_speaker import housekeeping_free_games, housekeeping_reminders
+    from gateway.run_housekeeping_speaker import housekeeping_brief, housekeeping_reminders
     from hermes_cli.plugins_idle_tasks import IdleTaskFence
     chores: list[tuple[int, str, Any]] = [
         # First every tick: re-stamp ``updated_at`` in gateway_state.json so it is a real heartbeat.
@@ -4155,7 +4155,7 @@ def _start_gateway_housekeeping(
         # Every tick, in every speaker's own space: a timer or prayer nudge that came due while
         # the gateway was off is delivered on the first tick after it returns (reminders/engine.py),
         # and a morning free-games list whose hour has come is built from the feeds at that moment.
-        (1, "Reminder tick", housekeeping_reminders), (1, "Free games digest", housekeeping_free_games)]
+        (1, "Reminder tick", housekeeping_reminders), (1, "Brief", housekeeping_brief)]
     if adapters is not None or runner is not None:
         # Restart-safe cron workers run outside the gateway cgroup and queue their final send for
         # whichever gateway is live; drained here (not the scheduler tick) so external providers get it too.

@@ -164,6 +164,35 @@ def _section(heading: str, offers: tuple[Offer, ...], now_local: datetime, langu
     return f"{heading} ({len(offers)})\n{body}"
 
 
+def entry_text(offer: Offer, now_local: datetime, language: str) -> str:
+    """One entry exactly as the digest prints it: title, store, last day, the store's claim page."""
+    return _entry(offer, now_local, language)
+
+
+def report_notes(report: Report, language: str) -> tuple[str, ...]:
+    """The blocks after the entries: discounts, feeds that failed, stores with nothing, what was read."""
+    words = WORDS[language]
+    blocks: list[str] = []
+    if report.discounts:
+        lines = [f"{words['discounts']} ({len(report.discounts)})"]
+        for row in report.discounts:
+            price = f" - {row.price}" if row.price else ""
+            lines.append(f"• {row.title} - {words['off']} {row.percent}%{price}\n  {row.url}")
+        blocks.append("\n".join(lines))
+    if report.missing:
+        lines = [words["missing"]]
+        lines.extend(f"• {result.name}: {result.error}" for result in report.missing)
+        blocks.append("\n".join(lines))
+    silent = report.silent_stores()
+    if silent:
+        blocks.append(f"{words['silent']}: {', '.join(silent)}")
+    covered = [store for store in AGGREGATED_ONLY if store in silent]
+    if covered:
+        blocks.append(f"{words['caveat']} {', '.join(covered)}: {words['caveat_tail']}")
+    blocks.append(_sources_line(report, language))
+    return tuple(blocks)
+
+
 def _sources_line(report: Report, language: str) -> str:
     words = WORDS[language]
     parts = []
@@ -202,21 +231,5 @@ def render_report(
         )
         if block
     )
-    if report.discounts:
-        lines = [f"{words['discounts']} ({len(report.discounts)})"]
-        for row in report.discounts:
-            price = f" - {row.price}" if row.price else ""
-            lines.append(f"• {row.title} - {words['off']} {row.percent}%{price}\n  {row.url}")
-        blocks.append("\n".join(lines))
-    if report.missing:
-        lines = [words["missing"]]
-        lines.extend(f"• {result.name}: {result.error}" for result in report.missing)
-        blocks.append("\n".join(lines))
-    silent = report.silent_stores()
-    if silent:
-        blocks.append(f"{words['silent']}: {', '.join(silent)}")
-    covered = [store for store in AGGREGATED_ONLY if store in silent]
-    if covered:
-        blocks.append(f"{words['caveat']} {', '.join(covered)}: {words['caveat_tail']}")
-    blocks.append(_sources_line(report, language))
+    blocks.extend(report_notes(report, language))
     return "\n\n".join(blocks)

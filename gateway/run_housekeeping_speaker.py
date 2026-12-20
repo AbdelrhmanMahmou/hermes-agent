@@ -1,7 +1,7 @@
 """The per-speaker chores the gateway runs on every housekeeping tick.
 
 Each chore is one pass over every identity's own store: the reminders and prayer nudges that came
-due, and the free-games digest whose hour has come. Each keeps its own failure inside itself - a
+due, and the daily brief whose moment has come. Each keeps its own failure inside itself - a
 broken store is logged and the next tick retries it - so one person's file cannot stop another
 person's reminder, and neither can stop the rest of the tick.
 """
@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 
-from freegames import daily as free_games_daily
+from briefing import tick_safely as brief_tick_safely
 from reminders import engine as reminders_engine
 
 logger = logging.getLogger(__name__)
@@ -28,11 +28,12 @@ def housekeeping_reminders() -> None:
         logger.warning("Reminder tick failed", exc_info=True)
 
 
-def housekeeping_free_games() -> None:
-    """Send every speaker's due morning list from their own store, once a housekeeping tick.
+def housekeeping_brief() -> None:
+    """Send every speaker's due brief from their own store, once a housekeeping tick.
 
-    The digest is built when it is due, not when it was set, so the list he reads is the one that
-    is true that morning; the tick owns the retry and the once-a-day decision, so this only keeps a
-    failing store inside the chore.
+    The brief is built when it is due, not when it was set, so what he reads is what is true that
+    morning; the engine owns the retry and the once-a-day decision, so this only keeps a failing
+    store inside the chore. A free-games daily setting from before the brief existed is honoured
+    here as a schedule of its own - which is why this is the only place that sends it.
     """
-    free_games_daily.tick_safely()
+    brief_tick_safely()
