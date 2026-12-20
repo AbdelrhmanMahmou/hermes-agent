@@ -1,0 +1,70 @@
+{
+  "description": "The daily brief: whatever his sources found today, filtered to what is worth his attention, sent at his own moment.\n\n'sources' lists the declared sources (free games first) and which are on. 'now' builds today's\nbrief without sending it - the same text the morning sends. 'schedule' turns the daily brief on: it\nneeds HIS time - either mode 'fixed' with a time he named, or mode 'window' with a morning window\nwhere the moment changes every day. If he says \"every day\" without a time, call it with no time and\nask him; never pick an hour for him. 'stop' turns it off, 'status' shows what is set and when the\nnext one goes out, 'feedback' records a term he wants more or less of ('more'/'less').\n\nThe brief never pads: a morning with nothing worth sending says so in one line. It learns only from\nwhat he actually writes back and asks for - there are no read receipts or click tracking in chat.",
+  "name": "brief",
+  "parameters": {
+    "properties": {
+      "action": {
+        "enum": [
+          "now",
+          "sources",
+          "schedule",
+          "stop",
+          "status",
+          "feedback"
+        ],
+        "type": "string"
+      },
+      "language": {
+        "description": "'ar' or 'en' for the brief's wording.",
+        "type": "string"
+      },
+      "mode": {
+        "description": "schedule: a fixed hour, or a window the moment moves inside.",
+        "enum": [
+          "fixed",
+          "window"
+        ],
+        "type": "string"
+      },
+      "polarity": {
+        "description": "feedback: which way.",
+        "enum": [
+          "more",
+          "less"
+        ],
+        "type": "string"
+      },
+      "sources": {
+        "description": "sources to include; default free_games.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "term": {
+        "description": "feedback: the word or thing he wants more or less of.",
+        "type": "string"
+      },
+      "time": {
+        "description": "schedule: the hour he chose, e.g. '07:00' or '7 am'.",
+        "type": "string"
+      },
+      "timezone": {
+        "description": "IANA zone for the times, e.g. Africa/Cairo.",
+        "type": "string"
+      },
+      "window_end": {
+        "description": "schedule/window: latest moment, e.g. '10:30'.",
+        "type": "string"
+      },
+      "window_start": {
+        "description": "schedule/window: earliest moment, e.g. '07:00'.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "action"
+    ],
+    "type": "object"
+  }
+}

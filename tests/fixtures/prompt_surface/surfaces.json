@@ -5,8 +5,9 @@
       "stable": 1836,
       "volatile": 1247
     },
-    "tool_tokens": 11169,
+    "tool_tokens": 11683,
     "tools": [
+      "brief",
       "browser_cdp",
       "browser_dialog",
       "browser_exec",
@@ -39,8 +40,9 @@
       "stable": 1225,
       "volatile": 1247
     },
-    "tool_tokens": 11169,
+    "tool_tokens": 11683,
     "tools": [
+      "brief",
       "browser_cdp",
       "browser_dialog",
       "browser_exec",
@@ -73,8 +75,9 @@
       "stable": 1646,
       "volatile": 1245
     },
-    "tool_tokens": 11169,
+    "tool_tokens": 11683,
     "tools": [
+      "brief",
       "browser_cdp",
       "browser_dialog",
       "browser_exec",
@@ -107,8 +110,9 @@
       "stable": 2420,
       "volatile": 1243
     },
-    "tool_tokens": 11249,
+    "tool_tokens": 11763,
     "tools": [
+      "brief",
       "browser_cdp",
       "browser_dialog",
       "browser_exec",
@@ -141,8 +145,9 @@
       "stable": 1225,
       "volatile": 1247
     },
-    "tool_tokens": 11169,
+    "tool_tokens": 11683,
     "tools": [
+      "brief",
       "browser_cdp",
       "browser_dialog",
       "browser_exec",
@@ -175,8 +180,9 @@
       "stable": 1018,
       "volatile": 1247
     },
-    "tool_tokens": 11169,
+    "tool_tokens": 11683,
     "tools": [
+      "brief",
       "browser_cdp",
       "browser_dialog",
       "browser_exec",
@@ -209,8 +215,9 @@
       "stable": 1532,
       "volatile": 1248
     },
-    "tool_tokens": 11824,
+    "tool_tokens": 12339,
     "tools": [
+      "brief",
       "browser_cdp",
       "browser_dialog",
       "browser_exec",
@@ -244,8 +251,9 @@
       "stable": 1244,
       "volatile": 1248
     },
-    "tool_tokens": 11169,
+    "tool_tokens": 11683,
     "tools": [
+      "brief",
       "browser_cdp",
       "browser_dialog",
       "browser_exec",
@@ -278,8 +286,9 @@
       "stable": 1330,
       "volatile": 1248
     },
-    "tool_tokens": 11169,
+    "tool_tokens": 11683,
     "tools": [
+      "brief",
       "browser_cdp",
       "browser_dialog",
       "browser_exec",
