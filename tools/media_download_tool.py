@@ -14,6 +14,7 @@ refusal is the answer.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import shutil
 import subprocess
@@ -21,7 +22,13 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
+from gateway.pending_menu import set_pending
+from gateway.session_context import get_session_env
+from gateway.user_scope import ScopeRefusal, scope_from_env
+from hermes_constants import get_hermes_home
 from tools.registry import registry, tool_error
+
+logger = logging.getLogger(__name__)
 
 MEDIA_DOWNLOAD_SCHEMA: dict[str, Any] = {
     "name": "media_download",
@@ -115,13 +122,13 @@ def _default_dir() -> Path:
     machine). A guest's files go in the guest's own folder, so neither of them lists the other's
     downloads.
     """
-    from hermes_constants import get_hermes_home
-
     shared = Path(get_hermes_home()) / "downloads"
     try:
-        from gateway.user_scope import scope_from_env
         return scope_from_env().workspace("downloads", shared=shared)
-    except Exception:
+    except ScopeRefusal:  # a blocked speaker gets no space at all; the caller refuses
+        raise
+    except Exception:  # no runtime identity (the CLI on his own machine): the shared folder
+        logger.warning("downloads: no speaker scope, using the shared folder", exc_info=True)
         return shared
 
 
@@ -226,9 +233,11 @@ def _history_path(target: Path) -> Path:
     would list somebody else's downloads.
     """
     try:
-        from gateway.user_scope import scope_from_env
         return scope_from_env().workspace("downloads", shared=target) / HISTORY_FILE
-    except Exception:
+    except ScopeRefusal:
+        raise
+    except Exception:  # no identity: the folder's own file, never somebody else's history
+        logger.warning("downloads: no speaker scope for the history file", exc_info=True)
         return target / HISTORY_FILE
 
 
@@ -425,13 +434,13 @@ def media_download_tool(url: str = "", request: str = "", choice: Optional[int] 
         record_download(target, link, result)
         return json.dumps(result, ensure_ascii=False)
     _remember_menu(target, link, menu)
-    try:  # leave the menu where the reply path can turn it into a poll
-        import os
-
-        from gateway.pending_menu import set_pending
-        set_pending(os.environ.get("HERMES_SESSION_KEY") or os.environ.get("HERMES_SESSION_CHAT_ID"), menu)
+    # Leave the menu where the reply path can turn it into a poll. A failure here costs the poll,
+    # never the download: the menu is also in the answer.
+    try:
+        set_pending(get_session_env("HERMES_SESSION_KEY", "") or
+                    get_session_env("HERMES_SESSION_CHAT_ID", ""), menu)
     except Exception:
-        pass
+        logger.warning("downloads: the menu could not be left for the poll", exc_info=True)
     return json.dumps({
         "success": True, "needs_choice": True, "url": link,
         "title": info.get("title") or "", "duration_seconds": info.get("duration"),

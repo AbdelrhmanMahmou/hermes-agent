@@ -12,14 +12,20 @@ restart, fires in the speaker's own local time, and says it is late when it fire
 from __future__ import annotations
 
 import json
+import logging
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Optional
 
+from gateway.session_context import get_session_env
+from gateway.user_scope import ScopeRefusal, scope_from_env
+from hermes_time import get_timezone_name
 from reminders import prayer as prayer_plan
 from reminders import store as store_mod
 from reminders.parse import WhenError, parse_when, zone_for
 from tools.registry import registry, tool_error
+
+logger = logging.getLogger(__name__)
 
 _ARABIC = re.compile(r"[\u0600-\u06ff]")
 
@@ -31,31 +37,31 @@ def _now() -> datetime:
 
 
 def _default_zone() -> str:
+    """The profile's zone, or UTC when it cannot be read: a reminder is never silently shifted."""
     try:
-        from hermes_time import get_timezone_name
         name = get_timezone_name()
-        if name:
-            return name
-    except Exception:
-        pass
-    return "UTC"
+    except Exception:  # no timezone module, or none configured: UTC is the honest default
+        logger.warning("reminders: no timezone could be read, using UTC", exc_info=True)
+        return "UTC"
+    return name or "UTC"
 
 
 def _scope():
-    from gateway.user_scope import scope_from_env
     return scope_from_env()
 
 
 def _route() -> dict[str, Any]:
     """The chat this turn came from: where its reminders go back to."""
     try:
-        from gateway.session_context import get_session_env
         platform = get_session_env("HERMES_SESSION_PLATFORM", "")
         chat_id = get_session_env("HERMES_SESSION_CHAT_ID", "")
         thread_id = get_session_env("HERMES_SESSION_THREAD_ID", "")
-    except Exception:
+    except Exception:  # no session context (a cron tick, a test): nothing to route back to
+        logger.warning("reminders: no session context; the reminder has no chat to return to",
+                       exc_info=True)
         platform = chat_id = thread_id = ""
-    return {"platform": platform or "", "chat_id": str(chat_id or ""), "thread_id": str(thread_id or "") or None}
+    return {"platform": platform or "", "chat_id": str(chat_id or ""),
+            "thread_id": str(thread_id or "") or None}
 
 
 def _identity(scope) -> dict[str, Any]:
@@ -75,7 +81,7 @@ def _store():
     """This speaker's store, or the refusal JSON to return instead."""
     try:
         return store_mod.ReminderStore.for_scope(_scope()), None
-    except Exception as err:  # ScopeRefusal for a blocked speaker; same words as any miss
+    except ScopeRefusal as err:  # a blocked speaker: the same words as any miss
         return None, tool_error(str(err), success=False)
 
 
@@ -266,9 +272,9 @@ def _last_prayer(plan: dict[str, Any], local: datetime) -> Optional[str]:
     if not plan.get("latitude"):
         return None
     try:
-        from datetime import date
         table = prayer_plan.times_for(plan, date(local.year, local.month, local.day))
-    except Exception:
+    except Exception:  # a plan that cannot produce times names no prayer; the caller asks
+        logger.warning("reminders: no prayer table for the plan", exc_info=True)
         return None
     latest = None
     for name in prayer_plan.PRAYERS:
