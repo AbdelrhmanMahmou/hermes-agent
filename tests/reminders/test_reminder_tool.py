@@ -121,4 +121,4 @@ def test_the_guest_utility_tier_hands_a_guest_the_reminder_tool():
 
     assert "reminder" in UTILITY_TOOLSETS
     assert "reminder" in toolsets_for_role("guest")
-    assert toolsets_for_role("owner") == ()
+    assert toolsets_for_role("owner") is None  # None = unrestricted, () = no tools
