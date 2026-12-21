@@ -180,3 +180,8 @@ could become a skill from, then writes one `SKILL.md` per candidate into the pro
 `skills/from-repo-<owner>/` when asked. Deterministic, no model call. Snapshot regenerated; merging
 still needs the core approval.
 
+**The journey pins what the overflow owes, not how many passes it takes.** The exactly-one-summary
+assertion is relaxed on purpose - a continuation pass is correct when the first does not reclaim
+enough - and the fixture's weight moved into the second exchange so the overflow lands two turns
+later, with the heavy exchange in the reclaimable middle. Both restart modes green.
+
