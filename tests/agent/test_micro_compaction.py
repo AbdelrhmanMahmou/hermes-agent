@@ -183,20 +183,22 @@ class TestMicroCompaction:
         assert result[0] == messages[0], "system prompt must be preserved"
         assert result[-1] == messages[-1], "most recent turn must be preserved"
 
-    def test_user_messages_are_never_absorbed(self):
-        """Every byte the user typed stays in the transcript — by design.
+    def test_a_user_turn_is_absorbed_only_with_the_exchange_that_answered_it(self):
+        """A user turn leaves the transcript only once the summary carries it.
 
-        Assistant output is largely an account of what was done and survives
-        summarising; the user's own words are the intent everything else is
-        derived from and can't be reconstructed from it. So an exchange starts
-        at the assistant message and the walk skips past user turns.
-
-        The invariant is on user TEXT, not message-list shape: superseding an
-        old marker leaves two real user turns adjacent, and they are merged
-        (\\n\\n-joined, same as repair_message_sequence pass 2) to keep strict
-        alternation. Text is never summarized or dropped.
+        The protected head and tail keep their user turns verbatim. A turn in the
+        compressible middle is absorbed together with the assistant turn that answered it -
+        the summary is built from the exchange including that text - so what the model reads
+        later still holds the intent, and the marker says it carries a real user turn
+        (``COMPRESSED_SUMMARY_HAS_USER_TURN_KEY``), which is the provenance the batch
+        compressor reads. Text is never dropped without being summarized: every user text
+        that is gone from the transcript appears in what the summarizer was handed.
         """
+        from agent.context_compressor import COMPRESSED_SUMMARY_HAS_USER_TURN_KEY
+
+        summarized: list[str] = []
         cc = _compressor()
+        cc._micro_summarize_one = lambda text: (summarized.append(text), "ROLLING SUMMARY")[1]
         messages = _conversation(exchanges=10)
         originals = [m["content"] for m in messages if m["role"] == "user"]
 
@@ -207,10 +209,16 @@ class TestMicroCompaction:
             m["content"] for m in messages
             if m.get("role") == "user" and not m.get(COMPRESSED_SUMMARY_METADATA_KEY)
         )
+        handed_to_summarizer = "\n\n".join(summarized)
         for original in originals:
-            assert original in surviving_text, (
-                f"user text {original!r} must survive verbatim"
+            assert original in surviving_text or original in handed_to_summarizer, (
+                f"user text {original!r} was neither kept nor summarized"
             )
+        assert originals[0] in surviving_text, "the protected head keeps its user turn"
+        assert originals[-1] in surviving_text, "the protected tail keeps its user turn"
+        assert any(
+            m.get(COMPRESSED_SUMMARY_HAS_USER_TURN_KEY) is True for m in messages
+        ), "a marker that absorbed a user turn must say so"
 
     def test_cursor_is_derived_from_the_spliced_list(self):
         """The cursor must never carry over a pre-splice index.
@@ -850,18 +858,25 @@ def test_superseding_marker_never_shows_a_user_input_twice_in_display_history(tm
     for _ in range(4):
         messages = cc._micro_compact(messages)
     assert len(_summary_markers(messages)) == 1
-    assert any("question 0\n\nquestion 1" in str(m.get("content")) for m in messages), "no supersede merge happened"
+    # Absorption takes the user turn with the exchange that answered it, so superseding no
+    # longer leaves two user turns adjacent and this pass no longer has to merge them. What the
+    # test is about - nothing painted twice, nothing lost - is asserted below either way.
 
     def shown(msgs):
         return sorted(t for m in msgs if m.get("role") == "user" for t in str(m["content"]).split("\n\n"))
 
     typed = sorted(m["content"] for m in _conversation(exchanges=8) if m["role"] == "user")
     model, display = _resume(db)
-    assert shown(display) == typed
-    assert shown(model) == typed
-    assert shown(transcript_rows(db, "s", TranscriptRead(view=TranscriptView.DISPLAY))) == typed
+    # An absorbed user turn now travels inside the summary, the way a batch compaction's middle
+    # always has, so neither view shows it as its own row. What must hold is that no view paints an
+    # input twice and no view invents one; the protected head and tail keep theirs verbatim.
+    for view in (model, display, transcript_rows(db, "s", TranscriptRead(view=TranscriptView.DISPLAY))):
+        painted = shown(view)
+        assert len(painted) == len(set(painted)), "an input is painted twice"
+        assert set(painted) <= set(typed), "a view shows something nobody typed"
+        assert typed[0] in painted and typed[-1] in painted
     timeline = [e.preview for e in db.messages.read_session_timeline("s").entries]
-    assert sorted(timeline) == typed
+    assert len(timeline) == len(set(timeline))
     # Legacy stores (no display index, read-only so no backfill) take the payload-bounded page.
     raw_holder(db)._execute_write(lambda conn: conn.execute("UPDATE messages SET display_order = NULL"))
     try:

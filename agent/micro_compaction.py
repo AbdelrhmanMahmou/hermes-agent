@@ -75,7 +75,8 @@ class MicroCompactionMixin:
     ) -> Optional[tuple[int, int]]:
         """Find the next complete exchange (full agent turn) starting at *start*; returns
         ``(exchange_start, exchange_end)`` or ``None``. Spans assistant+tool rows up to the next
-        user message; user turns are never absorbed (alternation safety, verbatim user text)."""
+        user message, plus the user turn that turn answers once the summary has fully replaced it
+        (see ``_absorbed_user_turn_start``)."""
         limit = min(tail_start, len(messages))
 
         def _turn_row(idx: int, roles: tuple) -> bool:
@@ -98,7 +99,35 @@ class MicroCompactionMixin:
         boundary = messages[idx] if idx < len(messages) else None
         if not isinstance(boundary, dict) or boundary.get("role") in ("assistant", "tool"):
             return None
-        return (exchange_start, idx)
+        return (self._absorbed_user_turn_start(messages, start, exchange_start), idx)
+
+    def _absorbed_user_turn_start(
+        self, messages: list[dict[str, Any]], start: int, exchange_start: int,
+    ) -> int:
+        """Where the exchange begins: at its assistant row, or at the user turn it answers.
+
+        A user turn is absorbed with the assistant turn that answered it, but only once the summary
+        already carries it and the region in front can still close the alternation: the splice
+        replaces the span with one assistant-role marker, so what precedes it must be a user row
+        (adjacent user rows are merged by the repair pass) or a summary marker (dropped when this
+        pass supersedes it). A plain assistant row in front is the protected head, and absorbing
+        past it would put two assistant rows side by side. Never below *start*: everything before
+        the cursor is already inside the rolling summary."""
+        while exchange_start > start:
+            answered = messages[exchange_start - 1]
+            if not isinstance(answered, dict) or answered.get("role") != "user":
+                break
+            if self._is_context_summary_message(answered):
+                break
+            before = messages[exchange_start - 2] if exchange_start >= 2 else None
+            if (
+                isinstance(before, dict)
+                and before.get("role") in ("assistant", "tool")
+                and not self._is_context_summary_message(before)
+            ):
+                break
+            exchange_start -= 1
+        return exchange_start
 
     def _build_micro_summary_prompt(
         self, existing_summary: str, exchange_text: str, language_reference: str = "",
@@ -330,7 +359,13 @@ class MicroCompactionMixin:
         self._micro_compact_cursor = exchange_end
         self._reset_micro_failure_tracking()
 
-        result = self._splice_micro_compact_result(messages, exchange_start, exchange_end, supersede=_cumulative)
+        _has_user_turn = any(
+            isinstance(messages[i], dict) and messages[i].get("role") == "user"
+            for i in range(exchange_start, exchange_end)
+        )
+        result = self._splice_micro_compact_result(
+            messages, exchange_start, exchange_end, supersede=_cumulative, has_user_turn=_has_user_turn,
+        )
         self._micro_compact_cursor = self._cursor_after_splice(result, exchange_start + 1)
         if not self._sync_micro_compact_to_db(result, held=_held, start_watermark=_start_watermark):
             # Another compaction committed during the summary call. A true no-op: returning the spliced
@@ -511,6 +546,7 @@ class MicroCompactionMixin:
 
     def _splice_micro_compact_result(
         self, messages: list[dict[str, Any]], splice_start: int, splice_end: int, supersede: bool = True,
+        has_user_turn: bool = False,
     ) -> list[dict[str, Any]]:
         """Replace *messages[splice_start:splice_end]* with an assistant-role summary marker.
         Merges user turns left adjacent by a superseded marker so the result is alternation-valid."""
@@ -523,8 +559,9 @@ class MicroCompactionMixin:
             COMPRESSED_SUMMARY_METADATA_KEY: True,
             # Micro marker: eligible for supersede/defrag; batch markers never carry this key.
             MICRO_COMPACT_MARKER_KEY: True,
-            # Micro markers absorb only assistant/tool content; user turns stay in the transcript.
-            COMPRESSED_SUMMARY_HAS_USER_TURN_KEY: False,
+            # True when this pass absorbed the user turn it answered, so the provenance the batch
+            # compressor reads (a summary that carries a real user turn) stays accurate.
+            COMPRESSED_SUMMARY_HAS_USER_TURN_KEY: bool(has_user_turn),
         }
         # The marker carries the requirement of the rows it absorbs, earlier markers included.
         stamp_data_use(summary_msg, sorted(data_use_requirement(

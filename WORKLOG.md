@@ -168,3 +168,10 @@ frontmatter with the README's own steps, description held to 60 chars. Not wired
 triggers it and the per-person store - `skills_tool` owns install and validation, and that is the
 next slice.
 
+**An in-place pass may absorb the user turn it replaced.** Once the summary carries a user turn, the
+exchange takes it too (`_absorbed_user_turn_start`), stopping where the splice would break
+alternation; the marker reports `COMPRESSED_SUMMARY_HAS_USER_TURN_KEY: True`. Two tests that encoded
+the old rule now prove the new one - nothing is dropped without being summarized, and no view paints
+an input twice. The journey test is still red: the pass that runs there is the batch preflight, whose
+protected tail holds `PRESSURE_1`, so this rule never reaches it.
+
