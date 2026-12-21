@@ -24,7 +24,7 @@ def test_the_cheaper_side_task_model_wins(monkeypatch):
             "compression": ("claude-haiku-4-5", "anthropic"),
         },
     )
-    assert judge._model_for_judging() == "claude-haiku-4-5"
+    assert judge._route_for_judging().get("model") == "claude-haiku-4-5"
 
 
 def test_an_unpriced_route_never_wins_over_a_priced_one(monkeypatch):
@@ -35,12 +35,12 @@ def test_an_unpriced_route_never_wins_over_a_priced_one(monkeypatch):
             "title_generation": ("claude-haiku-4-5", "anthropic"),
         },
     )
-    assert judge._model_for_judging() == "claude-haiku-4-5"
+    assert judge._route_for_judging().get("model") == "claude-haiku-4-5"
 
 
 def test_nothing_configured_keeps_the_callers_own_route(monkeypatch):
     _config(monkeypatch, {})
-    assert judge._model_for_judging() is None
+    assert judge._route_for_judging() == {}
 
 
 def test_the_call_carries_the_model_the_table_chose(monkeypatch):

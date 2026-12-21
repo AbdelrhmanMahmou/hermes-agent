@@ -78,3 +78,26 @@ def test_no_capable_candidate_returns_no_model_rather_than_a_weaker_one():
 def test_every_row_is_reachable_by_name():
     for name in ROUTES:
         assert choose(name, CANDIDATES, price=price).reason
+
+
+def test_the_decision_carries_the_whole_route_of_the_model_it_chose():
+    candidates = [
+        Candidate(
+            "mid", "standard", "openai", "https://api.example/v1", "sk-x", "responses"
+        ),
+        Candidate("other", "standard", "anthropic", "https://other.example", "sk-y"),
+    ]
+    decision = choose("chat", candidates, price=price)
+    assert decision.model == "mid"
+    assert decision.candidate is candidates[0]
+    assert decision.route() == {
+        "provider": "openai",
+        "base_url": "https://api.example/v1",
+        "api_key": "sk-x",
+        "api_mode": "responses",
+    }
+
+
+def test_a_deterministic_decision_has_no_route_to_hand_anywhere():
+    decision = choose("cache_hit", CANDIDATES, price=price)
+    assert decision.candidate is None and decision.route() == {}

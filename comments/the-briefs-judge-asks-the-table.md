@@ -25,3 +25,13 @@ tier per model id - is a table that goes stale the week after it is written.
 route never beats a priced one, nothing configured keeps the caller's own route, the call actually
 carries the chosen model with `task="monitor"` intact, and the family heuristic itself per name.
 `tests/briefing` as a whole is 76 green.
+
+## The decision carries the whole route
+
+Follow-up in the same shape: a `Candidate` now carries its endpoint, key and wire mode, `Decision`
+carries the chosen `Candidate`, and `Decision.route()` hands a caller the keyword arguments to pass
+straight through. The judge uses that - it gathers each side task's route from its own config and
+passes `model`, `provider`, `base_url`, `api_key` and `api_mode` together - because a model id sent
+to another provider's endpoint is a failed call, not a saving. This is also the shape the summarizer
+wiring needs: the aux client resolves a route tuple, not a bare model name.
+

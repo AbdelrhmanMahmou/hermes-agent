@@ -56,12 +56,14 @@ def _parse(content: str, count: int) -> set[int]:
     return keep
 
 
-def _model_for_judging() -> Optional[str]:
-    """The cheapest capable model among the side-task models this profile has configured.
+def _route_for_judging() -> dict:
+    """The route the table picks among the side-task routes this profile has configured.
 
     Routing lives in ``agent.model_routing``; this only gathers the candidates a brief may use - the
-    side tasks it could ride on - and lets the table pick. Nothing configured means no opinion, and
-    the call keeps whatever ``call_llm`` would have chosen for the task.
+    side tasks it could ride on, each with its own endpoint and key - and lets the table pick. The
+    whole route comes back, not just the model name: a model id sent to another provider's endpoint
+    is a failed call. Nothing configured means no opinion, and the call keeps whatever ``call_llm``
+    would have chosen for the task.
     """
     from agent.auxiliary_client import _get_auxiliary_task_config
     from agent.model_routing import Candidate, choose, tier_of
@@ -71,19 +73,26 @@ def _model_for_judging() -> Optional[str]:
         config = _get_auxiliary_task_config(task)
         model = str(config.get("model") or "").strip()
         if (
-            model
-            and model.lower() != "auto"
-            and model not in [c.model for c in candidates]
+            not model
+            or model.lower() == "auto"
+            or model in [c.model for c in candidates]
         ):
-            candidates.append(
-                Candidate(
-                    model, tier_of(model), str(config.get("provider") or "").strip()
-                )
+            continue
+        candidates.append(
+            Candidate(
+                model,
+                tier_of(model),
+                provider=str(config.get("provider") or "").strip(),
+                base_url=str(config.get("base_url") or "").strip(),
+                api_key=str(config.get("api_key") or "").strip(),
+                api_mode=str(config.get("api_mode") or "").strip(),
             )
+        )
     decision = choose("classify", candidates)
-    if decision.model is None:
+    if decision.candidate is None:
         logger.info("brief: judging keeps its configured route (%s)", decision.reason)
-    return decision.model
+        return {}
+    return {"model": decision.model, **decision.route()}
 
 
 def _cheap_call(messages, max_tokens: int, temperature: float):
@@ -91,7 +100,7 @@ def _cheap_call(messages, max_tokens: int, temperature: float):
 
     return call_llm(
         task="monitor",
-        model=_model_for_judging(),
+        **_route_for_judging(),
         messages=messages,
         max_tokens=max_tokens,
         temperature=temperature,

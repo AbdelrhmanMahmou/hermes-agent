@@ -35,20 +35,43 @@ class Route:
 
 @dataclass(frozen=True)
 class Candidate:
-    """A model the caller could use, how capable it is, and the provider that prices it."""
+    """A model a caller could use: what it is, how capable it is, and the route that reaches it.
+
+    The route fields are carried through to the decision unchanged. A caller that switches model
+    without switching its endpoint, key and wire mode would be sending one provider's model name to
+    another provider, which is the failure this shape exists to make impossible."""
 
     model: str
     tier: Tier
     provider: str = ""
+    base_url: str = ""
+    api_key: str = ""
+    api_mode: str = ""
 
 
 @dataclass(frozen=True)
 class Decision:
-    """What to use. ``model`` is None when the work needs no model call at all."""
+    """What to use. ``candidate`` is None when the work needs no model call, or when nothing fits."""
 
     model: Optional[str]
     deterministic: bool
     reason: str
+    candidate: Optional[Candidate] = None
+
+    def route(self) -> dict[str, str]:
+        """The chosen route as keyword arguments a caller can hand straight to its transport."""
+        if self.candidate is None:
+            return {}
+        return {
+            key: value
+            for key, value in (
+                ("provider", self.candidate.provider),
+                ("base_url", self.candidate.base_url),
+                ("api_key", self.candidate.api_key),
+                ("api_mode", self.candidate.api_mode),
+            )
+            if value
+        }
 
 
 # The decision table. Every row is a class of work the bot does, not a call site.
@@ -133,10 +156,12 @@ def choose(
             capable[0].model,
             False,
             f"no candidate has a known price; first in order for {task_class}",
+            capable[0],
         )
     cost, _, chosen = min(known, key=lambda row: (row[0], row[1]))
     return Decision(
         chosen.model,
         False,
         f"cheapest {chosen.tier} model for {task_class} at {cost}/M prompt tokens",
+        chosen,
     )
