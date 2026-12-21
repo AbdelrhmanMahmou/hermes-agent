@@ -3,6 +3,7 @@
 import pytest
 
 from agent import auxiliary_client as aux
+from agent import compression_routing
 
 
 def _config(monkeypatch, routes):
@@ -64,6 +65,6 @@ def test_no_certified_candidate_means_no_routing_at_all(monkeypatch):
         monkeypatch,
         {"title_generation": {"provider": "anthropic", "model": "claude-haiku-4-5"}},
     )
-    assert aux._routed_compression_route() is None
+    assert compression_routing.routed_route() is None
     lane = aux.resolve_compression_fast_lane("anthropic", "claude-haiku-4-5")
     assert lane.certified_non_reasoning is False

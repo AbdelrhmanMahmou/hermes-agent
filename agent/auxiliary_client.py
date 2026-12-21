@@ -27,7 +27,7 @@ from urllib.parse import urlparse, parse_qs, urlunparse
 from agent.conversation_compression_deadline import compression_call_clock
 from agent.local_prompt_progress import (
     PromptReadingClock, current_prompt_reading_hook, prompt_progress, prompt_reading_hook, with_prompt_progress)
-from agent import auxiliary_call_outcome, auxiliary_error_policy as aux_errors
+from agent import auxiliary_call_outcome, auxiliary_error_policy as aux_errors, compression_routing
 from agent.error_classifier import (
     FailoverReason,
     UNSUPPORTED_PARAM_MARKERS,
@@ -5926,12 +5926,9 @@ def _resolve_task_provider_model(
     if cfg_model and cfg_model.lower() == "auto":
         cfg_model = None
     resolved_model = model or cfg_model
-    if task == "compression" and not model and not cfg_model:
-        routed = _routed_compression_route()
-        if routed is not None:
-            # The table's pick, adopted whole: provider and model travel together, and the route is
-            # only offered when its lane certifies (see _routed_compression_route).
-            return routed["provider"], routed["model"], cfg_base_url, cfg_api_key, resolved_api_mode
+    adopted = compression_routing.adopted_route(task, resolved_model)
+    if adopted is not None:
+        return (*adopted, cfg_base_url, cfg_api_key, resolved_api_mode)
     # Any moa:// facade endpoint belongs to the facade, not the aggregator's real provider —
     # drop it (mirrors _resolve_auto_route()).
     if provider and str(provider).strip().lower() == "moa":
@@ -6012,41 +6009,6 @@ def _fast_lane_config_fields(config: dict[str, Any]) -> tuple[str, str, bool]:
     return provider, model, non_reasoning
 
 
-def _routed_compression_route() -> Optional[dict[str, str]]:
-    """The cheapest side-task route the routing table picks for compression, when its lane certifies.
-
-    Routing lives in ``agent.model_routing``; this only offers the routes the profile has already
-    configured for its side tasks. A candidate is offered only when its own task config declares an
-    explicit non-reasoning route for that exact provider and model, so adopting it can never hand
-    compression a route whose reasoning controls cannot be certified - when nothing certifies, the
-    safe behaviour is the route compression already had, and this returns None.
-    """
-    compression_config = _get_auxiliary_task_config("compression")
-    _cfg_provider, cfg_model, _non_reasoning = _fast_lane_config_fields(compression_config)
-    if cfg_model and cfg_model.lower() != "auto":
-        return None  # compression names its own model; the table does not overrule it
-    from agent import model_routing
-
-    candidates = []
-    for task in ("monitor", "title_generation"):
-        config = _get_auxiliary_task_config(task)
-        provider, model, non_reasoning = _fast_lane_config_fields(config)
-        if not non_reasoning or provider in {"", "auto"} or not model or model.lower() == "auto":
-            continue
-        candidates.append(model_routing.Candidate(
-            model,
-            model_routing.tier_of(model),
-            provider=provider,
-            base_url=str(config.get("base_url") or "").strip(),
-            api_key=str(config.get("api_key") or "").strip(),
-            api_mode=str(config.get("api_mode") or "").strip(),
-        ))
-    decision = model_routing.choose("summarize", candidates, price=model_routing.price_of)
-    if decision.candidate is None:
-        return None
-    return {"provider": decision.candidate.provider, "model": decision.candidate.model}
-
-
 def resolve_compression_fast_lane(
     actual_provider: str, actual_model: Optional[str], *, requested_provider: Optional[str] = None,
     requested_model: Optional[str] = None, route_config: Optional[dict[str, Any]] = None,
@@ -6062,18 +6024,9 @@ def resolve_compression_fast_lane(
     model_matches = str(actual_model or "").strip().lower() == model.lower()
     if explicit_route and provider_matches and model_matches and non_reasoning:
         return CompressionFastLane(True, {"enabled": False, "effort": "none"})
-    routed = _routed_compression_route()
-    if routed is not None:
-        routed_norm = _normalize_aux_provider(routed["provider"])
-        if actual_norm == routed_norm and str(actual_model or "").strip().lower() == routed["model"].lower():
-            return CompressionFastLane(True, {"enabled": False, "effort": "none"})
+    if compression_routing.certifies_routed_route(actual_norm, actual_model):
+        return CompressionFastLane(True, {"enabled": False, "effort": "none"})
     return CompressionFastLane(False, None)
-
-
-def _compression_config_claims_fast_lane(config: dict[str, Any]) -> bool:
-    """Whether task config declares fast-only controls that cannot leak."""
-    provider, model, non_reasoning = _fast_lane_config_fields(config)
-    return provider not in {"", "auto"} and model.lower() not in {"", "auto"} and non_reasoning
 
 
 def _compression_fast_lane_controls(
@@ -6091,7 +6044,7 @@ def _compression_fast_lane_controls(
     if lane.reasoning_config is not None:
         if "reasoning" not in body:
             body["reasoning"] = lane.reasoning_config
-    elif _compression_config_claims_fast_lane(leak_guard_config):
+    elif compression_routing.config_claims_fast_lane(leak_guard_config):
         body.pop("reasoning", None)
     return max_tokens, body
 
