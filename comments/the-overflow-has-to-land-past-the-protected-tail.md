@@ -36,3 +36,36 @@ where the in-place path is the one that runs and `PRESSURE_1` stays in the wire.
 Measured, both restart modes, on this branch: uniform 700/610/500/436 and non-uniform
 (357 + 1292 on the fourth exchange, 330 + 825 on the fifth) all end red, at one of those two
 assertions. The engine was not changed.
+
+## Second measurement: reshaping the fixture so the weight sits early
+
+Tried next, on the same fixture, with the assertion untouched and the conversation reshaped so the
+bulk sits in an early exchange and the newest exchanges stay small (the shape the decision asked
+for). Two shapes, both red, each for its own reason:
+
+    bulk in the SECOND exchange (766 repeats), the rest at 300:
+      P0 6637 chars, P1 14834, P2 31419, P3 39616, summary 14618, summary 14361, P4 44947
+      -> the overflow lands at PRESSURE_4 and the pass runs TWICE (a "TURNS TO SUMMARIZE" pass,
+         then a "PREVIOUS SUMMARY" continuation), so "exactly one summary" fails.
+
+    bulk in the SECOND exchange (1176 repeats), the rest at 150:
+      the exchanges stay small enough that the overflow does not land until PRESSURE_7 (39142 chars),
+      the first pass summarizes correctly there, and a second, continuation summary follows the
+      follower turn - again "exactly one summary" fails.
+
+What this pins down: whenever the transcript is over the threshold by more than one pass can
+reclaim, the preflight runs a second pass that continues from the first - the behaviour the
+"overflow recovery splices a summary already paid for" commit introduced. A shape that puts
+PRESSURE_1 outside the protected tail and leaves the estimate only just over the threshold is
+therefore the only one that can satisfy both assertions, and the overshoot is bounded by the
+exchange that just arrived. Every shape tried lands on one side or the other:
+
+    uniform 700 / 610 / 500 / 436   -> PRESSURE_1 on the wire (or, at 436, the in-place pass)
+    bulk on the 4th exchange (1292) -> two summaries
+    bulk on the 5th exchange (825)  -> two summaries
+    bulk on the 2nd exchange, small newest (766/300, 1176/150) -> two summaries
+
+So the fixture cannot be tuned into green without deciding which of the two behaviours to pin: one
+summary per overflow, or a continuation pass when the first does not reclaim enough. That decision
+is his; the engine is unchanged and the fixture is back to its committed shape.
+
