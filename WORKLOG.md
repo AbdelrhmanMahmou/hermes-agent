@@ -146,3 +146,7 @@ the listener is a stdlib-only control bot in its own container, answered only fo
 with its own bot token so it cannot fight the runtime's session. `tests/deploy/test_updater_control.py`
 pins the allowlist, the grammar and the replies.
 
+**The brief's route reaches the real sender.** The engine's tests all used a delivery double; the
+new one keeps `reminders.delivery.deliver` in place and patches only the platform sender, proving
+the stored route becomes `telegram:42`, carries the brief's own text, and goes out once a day.
+
