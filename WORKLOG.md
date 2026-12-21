@@ -196,3 +196,8 @@ the profile's side-task models (monitor, compression, title_generation), the `cl
 cheapest priced one, and with nothing configured the call keeps its old route. Tiers come from a
 family-name heuristic that treats anything unknown as standard, never cheap.
 
+**Compression takes the table's route only when its lane certifies.** With no model of its own,
+compression may adopt the cheapest certified non-reasoning side-task route; a route whose lane cannot
+be certified is never adopted, so the fallback is the route compression already had. The lane
+certifies the route the table picked and refuses any other.
+
