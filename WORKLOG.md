@@ -150,3 +150,9 @@ pins the allowlist, the grammar and the replies.
 new one keeps `reminders.delivery.deliver` in place and patches only the platform sender, proving
 the stored route becomes `telegram:42`, carries the brief's own text, and goes out once a day.
 
+**Per-person memory gets its own file.** `tools/memory_people.py`: one bounded store per person
+(`memories/people/<platform>-<chat>.md`), same delimiter, same injection screen, same atomic write
+as the profile store, budget per person. The model-facing tool is the next slice - it needs the
+prompt-surface snapshot and its approval - so today this is a library with eight tests and no
+caller.
+
