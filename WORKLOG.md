@@ -162,3 +162,9 @@ prompt-surface snapshot is regenerated here (+187 tool tokens), the stale `remin
 two committed `.rej` files come out with it, and merging still needs the core approval this run
 cannot obtain.
 
+**A repository becomes skills without a model call.** `tools/skills_from_repo.py`: a directory with
+a README and something that runs is a procedure; it becomes `<out>/<slug>/SKILL.md` in the loader's
+frontmatter with the README's own steps, description held to 60 chars. Not wired: the tool that
+triggers it and the per-person store - `skills_tool` owns install and validation, and that is the
+next slice.
+
