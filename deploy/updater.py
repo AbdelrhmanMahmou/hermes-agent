@@ -23,7 +23,16 @@ from pathlib import Path
 log = logging.getLogger("hermes-deploy")
 
 HERE = Path(__file__).resolve().parent
-REPO = Path(os.environ.get("HERMES_REPO_DIR") or HERE.parent)
+
+
+def repo_dir() -> Path:
+    """The repo the deploy scripts run from: ``HERMES_REPO_DIR`` when the container sets it.
+
+    Resolved on every call, not at import: the environment belongs to the container, and a value
+    captured at import is the launch environment's value for the life of the process.
+    """
+    raw = os.environ.get("HERMES_REPO_DIR")  # health: allow HX002 -- the updater runs outside the app and its whole interface is the container env it is started with; it deliberately never imports the app's config loader
+    return Path(raw) if raw else HERE.parent
 
 # What each command runs, relative to the repo. `bash` so a lost exec bit cannot disable a deploy.
 COMMANDS: dict[str, list[str]] = {
@@ -88,7 +97,9 @@ class Telegram:
     def __init__(self, token: str, base: str | None = None) -> None:
         self.token = token
         self.base = (
-            base or os.environ.get("HERMES_TELEGRAM_API") or "https://api.telegram.org"
+            base
+            or os.environ.get("HERMES_TELEGRAM_API")  # health: allow HX002 -- the updater runs outside the app and its whole interface is the container env it is started with; it deliberately never imports the app's config loader
+            or "https://api.telegram.org"
         )
 
     def call(self, method: str, payload: dict, timeout: int = 30) -> dict:
@@ -116,10 +127,13 @@ class Telegram:
 
 
 def run_command(
-    name: str, repo: Path = REPO, timeout: int | None = None
+    name: str, repo: Path | None = None, timeout: int | None = None
 ) -> tuple[int, str]:
     """Run one deploy script and return (exit code, combined output)."""
-    limit = timeout or int(os.environ.get("HERMES_DEPLOY_TIMEOUT", "1800"))
+    repo = repo or repo_dir()
+    limit = timeout or int(
+        os.environ.get("HERMES_DEPLOY_TIMEOUT", "1800")  # health: allow HX002 -- the updater runs outside the app and its whole interface is the container env it is started with; it deliberately never imports the app's config loader
+    )
     try:
         done = subprocess.run(
             ["bash", *COMMANDS[name]],
@@ -160,8 +174,12 @@ def main() -> int:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
     )
-    token = os.environ.get("TELEGRAM_CONTROL_TOKEN", "").strip()
-    allow = admin_ids(os.environ.get("HERMES_DEPLOY_ADMIN_IDS", ""))
+    token = os.environ.get(  # health: allow PS-P06 -- the updater runs outside the app and its whole interface is the container env it is started with; it deliberately never imports the app's config loader
+        "TELEGRAM_CONTROL_TOKEN", ""
+    ).strip()
+    allow = admin_ids(
+        os.environ.get("HERMES_DEPLOY_ADMIN_IDS", "")  # health: allow HX002 -- the updater runs outside the app and its whole interface is the container env it is started with; it deliberately never imports the app's config loader
+    )
     if not token:
         log.error("TELEGRAM_CONTROL_TOKEN is not set; refusing to start")
         return 2

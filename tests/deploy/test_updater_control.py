@@ -3,9 +3,8 @@
 import importlib.util
 from pathlib import Path
 
-SPEC = importlib.util.spec_from_file_location(
-    "deploy_updater", Path(__file__).resolve().parents[2] / "deploy" / "updater.py"
-)
+UPDATER = Path(__file__).resolve().parents[2] / "deploy" / "updater.py"
+SPEC = importlib.util.spec_from_file_location("deploy_updater", UPDATER)
 updater = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(updater)
 
@@ -79,4 +78,31 @@ def test_chunks_respect_the_message_limit():
 
 def test_every_command_runs_a_script_that_exists():
     for name, argv in updater.COMMANDS.items():
-        assert (Path(updater.REPO) / argv[0]).is_file(), (name, argv[0])
+        assert (updater.repo_dir() / argv[0]).is_file(), (name, argv[0])
+
+
+ENV_VARS = (
+    "HERMES_REPO_DIR",
+    "HERMES_TELEGRAM_API",
+    "HERMES_DEPLOY_TIMEOUT",
+    "HERMES_DEPLOY_ADMIN_IDS",
+    "TELEGRAM_CONTROL_TOKEN",
+)
+
+
+def test_the_module_imports_with_no_environment_set(monkeypatch):
+    """The import needs nothing from the environment: a missing variable must not break it."""
+    for name in ENV_VARS:
+        monkeypatch.delenv(name, raising=False)
+    spec = importlib.util.spec_from_file_location("deploy_updater_noenv", UPDATER)
+    fresh = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fresh)
+    assert (fresh.repo_dir() / "deploy" / "updater.py").is_file()
+
+
+def test_the_repo_dir_is_read_when_it_is_used_not_when_the_module_loads(monkeypatch, tmp_path):
+    """A value captured at import would be the launch environment's; the container's is read live."""
+    monkeypatch.setenv("HERMES_REPO_DIR", str(tmp_path))
+    assert updater.repo_dir() == tmp_path
+    monkeypatch.delenv("HERMES_REPO_DIR")
+    assert updater.repo_dir() == Path(updater.__file__).resolve().parent.parent
