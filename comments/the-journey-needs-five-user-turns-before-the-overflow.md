@@ -33,3 +33,26 @@ assertions: the stub's 50 000-char overflow point and the per-turn reply size. R
 point (or shrinking the reply) to reach five user turns is the only way to keep the assertion as
 written, and that is exactly the kind of tuning that was ruled out. The alternative is to change the
 assertion, which is also out. Left red, untouched, for that decision.
+
+## Tried with the two fixture constants moved, and why it still fails
+
+The overflow point moved 50000 -> 70000 and `threshold_tokens` moved in steps, with no assertion and
+no product code touched. Measured:
+
+- overflow 70000, threshold 12000: compression fires at **seven** messages, not from the overflow but
+  from the preflight estimate - `~14,403 tokens >= 14,000 threshold` - which is the tools a turn now
+  carries. Tail is still `PRESSURE_1..3`.
+- threshold 14000 / 14233 / 14460 / 14500: still seven messages. The pre-API check reports
+  `~14,643 request tokens` at seven messages, above all of those, so it compresses there.
+- threshold 15500: the trigger moves past seven messages, and then **two** summaries are requested -
+  the compaction lands later and a second one follows, so the `== 1` assertion fails instead.
+
+The upstream base passes this file through a different trigger: its wire crosses 50000 at the fifth
+pressure turn, so it compacts at nine messages with no estimate involved. On the branch the estimate
+fires first, at seven. Any single threshold that clears the seven-message estimate also lets a second
+compaction through later, so this is not a number to pick: it is a fixture whose trigger and whose
+one-compaction expectation were both written against the smaller turn.
+
+Left red. The options are a fixture decision - shrink the per-turn size so the estimate stays under the
+trigger for five turns, or let this journey assert one compaction per transcript rather than one
+summary request - and both change the scenario, so neither is mine to take.
