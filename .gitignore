@@ -380,3 +380,4 @@ apps/desktop/.dist-build*
 
 # deploy.sh keeps its lock, history and last-good marker here
 deploy/.state/
+deploy/updater.env

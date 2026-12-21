@@ -1,0 +1,42 @@
+# The deploy container — outside the runtime, and the reason /rollback can work at all.
+#
+# It sees the repo (read-write: it commits, tags and pushes) and the docker socket. It does not
+# mount the data dir or the env file of the runtime: those belong to Hermes, not to the thing that
+# restarts Hermes. Start it once with:
+#
+#   HERMES_REPO_DIR=/Users/you/Hermes-Workspace/hermes-agent \
+#     docker compose -f deploy/docker-compose.deploy.yml up -d
+#
+# HERMES_REPO_DIR must be the repo's absolute path ON THE MAC, mounted at the same path inside, so
+# the paths deploy.sh hands to the docker daemon (which resolves them on the host) are the same
+# paths the scripts see. Anything else silently mounts the wrong directory into the runtime.
+name: hermes-deploy
+
+services:
+  updater:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.updater
+    image: ${HERMES_DEPLOY_IMAGE:-hermes-updater:local}
+    container_name: ${HERMES_DEPLOY_CONTAINER:-hermes-updater}
+    restart: unless-stopped
+    working_dir: /repo
+    command: ["python", "deploy/updater.py"]
+
+    # TELEGRAM_CONTROL_TOKEN (its own bot, so it cannot fight the runtime's session) and
+    # HERMES_DEPLOY_ADMIN_IDS (his Telegram user id). Empty allowlist = it refuses to start.
+    env_file:
+      - ${HERMES_DEPLOY_ENV:-./updater.env}
+
+    environment:
+      HERMES_REPO_DIR: ${HERMES_REPO_DIR:?set the repo's absolute path on the Mac}
+
+    volumes:
+      - ${HERMES_REPO_DIR:?set the repo's absolute path on the Mac}:${HERMES_REPO_DIR}
+      - /var/run/docker.sock:/var/run/docker.sock
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

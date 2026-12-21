@@ -139,3 +139,10 @@ the finding does not say enough. No model call in any step. `0afe904b`
 **The first finding the loop closed.** `gateway/memory_inbox.py:103` BLE001: the handler logged the
 message instead of the traceback. The loop routed it to `error-handling-design`, applied the
 rewrite, and the lane, the skill's own check and the gate all passed. `595f9c96`
+
+**The four commands get a container that is not the runtime.** `/update` is now a script
+(upstream -> gate -> `dev` fast-forwards `main` -> `verified-<date>.<hhmm>` -> push -> deploy), and
+the listener is a stdlib-only control bot in its own container, answered only for his Telegram id,
+with its own bot token so it cannot fight the runtime's session. `tests/deploy/test_updater_control.py`
+pins the allowlist, the grammar and the replies.
+

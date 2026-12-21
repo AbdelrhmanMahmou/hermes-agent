@@ -29,6 +29,38 @@ is running (one lockfile, `deploy/.state/deploy.lock`).
 | `deploy.sh` | Promote a verified tag (build → swap → health → keep or restore). Also `status`. Idempotent, refuses concurrent runs, writes `.state/history` and `.state/last-good`. |
 | `health.sh` | "Is the bot working?" Container up → gateway answers → agent answers a nonce → `hermes send` delivers to his WhatsApp. Optional `--require-reply SECS` for the inbound half. |
 | `rollback.sh` | Previous verified deploy, same code path as a deploy (`deploy.sh --image-sha`), so it cannot invent a target. |
+| `update.sh` | `/update`: upstream into `dev`, the gate, `dev` fast-forwards `main`, tag `verified-<date>.<hhmm>`, push, then `deploy.sh` on that tag. Refuses a dirty tree, a conflict, or a tag it did not just create. |
+| `updater.py` | The control bot: `/updatedev`, `/update`, `/rollback`, `/status`, answered only for the Telegram ids in `HERMES_DEPLOY_ADMIN_IDS`. Stdlib only, no model, no keys. |
+| `docker-compose.deploy.yml` | The deploy container: repo at its host path (read-write), docker socket, nothing else. |
+| `Dockerfile.updater` | git + docker CLI + python on slim. Builds the deploy container. |
+| `updater.env.example` | The control bot's two secrets (`TELEGRAM_CONTROL_TOKEN`, `HERMES_DEPLOY_ADMIN_IDS`) and the two optional knobs. |
+
+## The deploy container (where the four commands are answered)
+
+The runtime is the thing that breaks, so the commands cannot be answered by the runtime. The deploy
+container is a second, tiny service: it runs `updater.py`, sees the repo and the docker socket, and
+nothing else - no data dir, no model keys, no Hermes process.
+
+    cp deploy/updater.env.example deploy/updater.env      # fill in the two values
+    HERMES_REPO_DIR=$PWD docker compose -f deploy/docker-compose.deploy.yml up -d --build
+    docker logs -f hermes-updater
+
+- `TELEGRAM_CONTROL_TOKEN` is **its own bot** from @BotFather, not the runtime's. Two processes
+  polling one bot token get `409 Conflict` from Telegram and each steals the other's messages.
+- `HERMES_DEPLOY_ADMIN_IDS` is his Telegram **user id** (not the chat id, not the phone number).
+  With it empty the updater refuses to start rather than answer anyone who finds the bot.
+- The repo is mounted at its own host path, because `deploy.sh` hands paths to the docker daemon,
+  which resolves them on the host: a container path would mount the wrong directory into the
+  runtime.
+- One command runs at a time, by construction: the loop is single-threaded and `deploy.sh` holds
+  `deploy/.state/deploy.lock`. A second command waits for the first to answer.
+- Every reply is the command's exit code plus its output (trimmed to the last ~3.9K characters, the
+  platform's message limit), so a failed gate or a failed health check arrives with the reason.
+
+`/updatedev` deploys the newest `verified-*` tag without touching git. `/update` is the promotion
+(`update.sh`), and it ends in the same `deploy.sh` on the tag it just created. `/rollback` goes back
+one verified deploy. `/status` reports the running image, the last good tag, the last five deploys
+and the fast health checks.
 
 ## What the health check proves, and what it does not
 
