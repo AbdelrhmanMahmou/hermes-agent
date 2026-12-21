@@ -468,6 +468,7 @@ class PreparedCompaction:
 
     def take(
         self, messages: list[dict[str, Any]], session_id: str, start: int, *, eligible: bool,
+        overflow_splice: bool = False, fits: Optional[Callable[[PreparedSummary], bool]] = None,
     ) -> Optional[PreparedSummary]:
         """The completed candidate when it still covers the same messages after ``compress()``'s head, else
         what a running pass whose window does publishes while this compaction waits for it, else None. Either way the state is
@@ -480,6 +481,11 @@ class PreparedCompaction:
         reason = None if eligible else _Miss(
             "provider_context" if self._needs_provider_context else "fresh_required", "fresh summary required",
         )
+        if reason is not None and reason.code == "fresh_required" and overflow_splice and entry is not None:
+            # A provider-proven overflow gets one attempt, so it summarises fresh by default. A summary already
+            # paid for is spliced instead when its window still matches and the request it produces is under
+            # the trigger (``fits``); otherwise the fresh summary stands exactly as before.
+            reason = None
         if reason is None and entry is not None:
             reason = _mismatch(entry, messages, session_id, start)
         waited = None
@@ -500,6 +506,8 @@ class PreparedCompaction:
                     ) if pending is not None else _Miss("none", "no candidate")
             if reason is None and entry is not None:
                 reason = _no_shrink(entry, messages, start)
+            if reason is None and entry is not None and overflow_splice and fits is not None and not fits(entry):
+                reason = _Miss("overflow_too_big", "spliced request would not fit under the trigger")
         finally:
             with self._lock:
                 if self._pending is pending:
@@ -517,8 +525,8 @@ class PreparedCompaction:
                     _record("discarded", reason=reason.code, wait_seconds=waited, origin=_origin(entry))
             return None
         logger.info(
-            "prepared compaction: splice hit session=%s window=%d-%d", session_id, entry.compress_start,
-            entry.compress_end,
+            "prepared compaction: splice hit session=%s window=%d-%d%s", session_id, entry.compress_start,
+            entry.compress_end, " (overflow recovery)" if overflow_splice else "",
         )
         taken = replace(entry, waited=waited)  # counted as used once adopt() splices it
         with self._lock:

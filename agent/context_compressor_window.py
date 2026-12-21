@@ -280,6 +280,7 @@ class CompactionWindowMixin:
 
     def _take_prepared_summary(
         self, messages: list[dict[str, Any]], compress_start: int, *, fresh: bool, provider_context: bool,
+        overflow: bool = False,
     ) -> Optional[PreparedSummary]:
         """The summary prepared in the background for this window, which an automatic compaction or a plain
         manual ``/compress`` splices at ITS boundary; every newer message stays outside the summary, in the
@@ -293,6 +294,8 @@ class CompactionWindowMixin:
             self.prepared_compaction.stop_for_provider_context()
         prepared = self.prepared_compaction.take(
             messages, self._session_id, compress_start, eligible=not (fresh or provider_context),
+            overflow_splice=bool(overflow and not provider_context),
+            fits=lambda entry: self._spliced_transcript_fits(messages, entry),
         )
         if prepared is not None and self._user_leading_tail_cut(messages, compress_start, prepared.compress_end) != prepared.compress_end:
             # A newer user turn arrived after the background pass planned its cut, leaving
@@ -300,6 +303,19 @@ class CompactionWindowMixin:
             # non-system head. Fall back to a fresh summary over the extended window (#121880).
             return None
         return prepared
+
+    def _spliced_transcript_fits(self, messages: list[dict[str, Any]], entry: PreparedSummary) -> bool:
+        """Whether the transcript a prepared summary would produce stays under the compaction trigger.
+
+        Only consulted for a provider-proven overflow, which gets one attempt: a splice that would leave the
+        request over the trigger is refused there and the window is summarised fresh, as it always was."""
+        from agent.model_metadata import estimate_messages_tokens_rough
+
+        if self.threshold_tokens <= 0:
+            return False
+        replaced = estimate_messages_tokens_rough(messages[entry.compress_start:entry.compress_end])
+        summary = estimate_messages_tokens_rough([{"role": "user", "content": entry.summary}])
+        return estimate_messages_tokens_rough(messages) - replaced + summary < self.threshold_tokens
 
     def _save_prepared_summary(self) -> None:
         """The chat leaves this compressor (session end, rebind): keep its completed prepared summary on the

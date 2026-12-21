@@ -11,9 +11,10 @@ Behaviour contracts, with the summariser stubbed at its model boundary:
 * without a completed candidate, compaction waits for a running pass whose window fits (forwarding its
   progress to the host) until the host's deadline, and a pass overtaken by compaction or a session boundary
   cannot publish (a same-session rebind keeps the candidate);
-* ``/compress here N``, focus, overflow-recovery and memory-context compactions summarise fresh (a plain
-  manual one splices: test_prepared_compaction_manual.py), and memory-provider
-  context stops further passes;
+* ``/compress here N``, focus and memory-context compactions summarise fresh (a plain manual one splices:
+  test_prepared_compaction_manual.py), and memory-provider context stops further passes; an
+  overflow-recovery compaction splices a candidate whose window still matches when the request it
+  produces stays under the trigger, and summarises fresh otherwise;
 * a splice leaves the live compressor as the inline call would: main-model fallback state and telemetry.
 """
 from __future__ import annotations
@@ -374,8 +375,8 @@ def test_changed_prefix_never_splices(change):
 
 
 @pytest.mark.parametrize("kwargs", [
-    {"fresh_summary": True}, {"focus_topic": "auth bug"}, {"bypass_cooldown": True}, {"memory_context": "provider note"},
-], ids=["here", "focus", "overflow-recovery", "memory-context"])
+    {"fresh_summary": True}, {"focus_topic": "auth bug"}, {"memory_context": "provider note"},
+], ids=["here", "focus", "memory-context"])
 def test_fresh_summary_paths_ignore_and_drop_the_candidate(kwargs):
     cc = _compressor()
     msgs = _messages(30)
@@ -386,6 +387,29 @@ def test_fresh_summary_paths_ignore_and_drop_the_candidate(kwargs):
     # Provider context would be needed by every later compaction too: no more passes paid for and dropped.
     stopped = pc.maybe_prepare(_agent(cc), msgs, origin="test") is None
     assert stopped is ("memory_context" in kwargs)
+
+
+def test_overflow_recovery_splices_a_candidate_that_still_fits():
+    """A provider-proven overflow gets one attempt, so it uses the summary already paid for when the request
+    that splice produces is still under the trigger: no second summary of the same window."""
+    cc = _compressor()
+    msgs = _messages(30)
+    entry = _prepare(cc, msgs)
+    compressed = cc.compress(msgs, current_tokens=cc.threshold_tokens + 1, bypass_cooldown=True)
+    assert [c["worker"] for c in cc.calls] == [True], "the prepared summary, not a second one"
+    assert entry.summary in _summary_row(compressed)["content"]
+    assert cc.prepared_compaction._entry is None
+
+
+def test_overflow_recovery_summarises_fresh_when_the_splice_would_not_fit():
+    """The one overflow attempt has to land under the trigger: a splice that leaves the request over it is
+    refused, and the window is summarised inline exactly as before."""
+    cc = _compressor()
+    msgs = _messages(20, size=30000)  # the protected head alone is past the trigger
+    _prepare(cc, msgs)
+    compressed = cc.compress(msgs, current_tokens=cc.threshold_tokens + 1, bypass_cooldown=True)
+    assert [c["worker"] for c in cc.calls] == [True, False], "inline summary expected"
+    assert cc.prepared_compaction._entry is None
 
 
 def test_prune_and_blank_echo_drop_do_not_invalidate_the_candidate():
