@@ -201,3 +201,12 @@ compression may adopt the cheapest certified non-reasoning side-task route; a ro
 be certified is never adopted, so the fallback is the route compression already had. The lane
 certifies the route the table picked and refuses any other.
 
+**The gate found six things, all ours.** Promoting the branch exposed the code-health ratchet, which
+the earlier lint-only pass had not run: a blind catch in `price_of`, a file over its cap plus a
+complexity over its target in `agent/auxiliary_client.py`, and five environment reads in the deploy
+container's control bot, one of which was a real bug (a value captured at import). Fixed as three
+commits: the catch names the failures it can meet; `repo_dir()` resolves on every call with a test
+that imports the module with no environment set; the routed-route helpers move to
+`agent/compression_routing.py`, taking the file back under its cap and the function back to its
+target complexity. The five environment reads carry reviewed allows with their reason - the updater's
+whole interface is the container env, and it deliberately never imports the app's config loader.
