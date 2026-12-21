@@ -407,7 +407,7 @@ def test_overflow_recovery_summarises_fresh_when_the_splice_would_not_fit():
     cc = _compressor()
     msgs = _messages(20, size=30000)  # the protected head alone is past the trigger
     _prepare(cc, msgs)
-    compressed = cc.compress(msgs, current_tokens=cc.threshold_tokens + 1, bypass_cooldown=True)
+    cc.compress(msgs, current_tokens=cc.threshold_tokens + 1, bypass_cooldown=True)
     assert [c["worker"] for c in cc.calls] == [True, False], "inline summary expected"
     assert cc.prepared_compaction._entry is None
 
