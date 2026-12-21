@@ -125,7 +125,10 @@ def price_of(model: str, provider: str = "") -> Optional[float]:
         entry = get_pricing_entry(model, provider=provider or None)
         cost = getattr(entry, "input_cost_per_million", None)
         return float(cost) if cost is not None else None
-    except Exception:
+    except (ImportError, OSError, LookupError, TypeError, ValueError):
+        # No pricing snapshot, no entry for the model, a lookup that reached the network and did
+        # not answer, or a cost that is not a number: the candidate is unpriced, and the table
+        # ranks an unpriced candidate below every priced one instead of guessing a price.
         return None
 
 
