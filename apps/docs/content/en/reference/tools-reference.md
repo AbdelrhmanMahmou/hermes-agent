@@ -92,6 +92,12 @@ install. Hosted connector actions need a Nous Portal account with connectors ena
 
 For local files, a full unredacted read (including all pages of the same file version), a successful `write_file`, or your own `patch` of a file you had read in full supplies a whole-file baseline. Reading a smaller region afterward does not discard that baseline while the bytes remain unchanged. A file changed by another writer, an unread file, a file patched without a full read, or a view with hidden/redacted or clamped content still needs a full current read before replacement; `patch` remains available for targeted edits. Writes made through terminal commands or `execute_code` do not establish a `write_file` baseline.
 
+## `free_games` toolset
+
+| Tool | Description | Requires environment |
+|------|-------------|----------------------|
+| `free_games` | Games that are free to keep right now, across Epic, Steam, GOG, itch.io, Prime Gaming and the other stores that run giveaways. `action="list"` returns what is free today; every entry carries the store's own claim page and the last day of the offer, and says which kind of free it is — yours to keep, a free weekend, a trial, or not stated — because only the first is what the user wants. A store that did not answer is named instead of being dropped, an offer whose end date the source did not state says so, and deep discounts come after the giveaways. `action="remind"` sets a daily delivery into this chat, and only with a time the user gave: if they say "every day" without a time, ask them rather than picking one. `action="stop"` turns it off and `action="status"` shows what is set. The setting belongs to that person alone. | — |
+
 ## `computer_use` toolset
 
 | Tool | Description | Requires environment |
@@ -183,6 +189,12 @@ Tools for driving desktop [Projects](../user-guide/cli.mdx) — named, multi-fol
 | Tool | Description | Requires environment |
 |------|-------------|----------------------|
 | `memory` | Save important information to persistent memory that survives across sessions. Your memory appears in your system prompt at session start -- it's how you remember things about the user and your environment between conversations. WHEN TO SA… | — |
+
+## `reminder` toolset
+
+| Tool | Description | Requires environment |
+|------|-------------|----------------------|
+| `reminder` | Reminders and prayer nudges for the person in this conversation. `action="set"` takes `when` ("in 30m", "21:30", "tomorrow 08:00", or an ISO timestamp) or `repeat` (a kind of daily, weekly, weekdays or every_days, with a time and, where the kind needs them, days or an interval), and reminds them once in their own time zone, into this chat — saying when it was due if it fires late after the bot was off. `action="list"` and `action="cancel"` manage theirs, `action="snooze"` pushes one back by an interval, `action="dismiss"` is done with it. `action="prayer_set"` (their city, or latitude and longitude) nudges before each adhan and asks after it, `action="prayed"` records that they prayed, and `action="prayer_off"` stops the nudges. `action="status"` shows what is set. Each person's reminders are theirs alone. | — |
 
 ## `catalog` toolset
 
