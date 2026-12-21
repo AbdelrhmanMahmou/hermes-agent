@@ -156,3 +156,9 @@ as the profile store, budget per person. The model-facing tool is the next slice
 prompt-surface snapshot and its approval - so today this is a library with eight tests and no
 caller.
 
+**Person memory gets a tool the model can call.** `person_memory` (add / forget / list) over the
+per-person store, keyed by the sender the gateway resolved - the model never names who it is. The
+prompt-surface snapshot is regenerated here (+187 tool tokens), the stale `reminder` description and
+two committed `.rej` files come out with it, and merging still needs the core approval this run
+cannot obtain.
+

@@ -153,6 +153,10 @@ TOOLSETS = {
         "The daily brief from declared sources - what is worth his attention, at the moment he chose",
         ["brief"],
     ),
+    "person_memory": _ts(
+        "What the bot remembers about the person it is talking to, in their own store",
+        ["person_memory"],
+    ),
     "file": _ts(
         "File manipulation tools: read, write, patch (with fuzzy matching), and "
         "search (content + files)",

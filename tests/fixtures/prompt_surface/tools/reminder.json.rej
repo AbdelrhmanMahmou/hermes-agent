@@ -1,8 +1,0 @@
-diff a/tests/fixtures/prompt_surface/tools/reminder.json b/tests/fixtures/prompt_surface/tools/reminder.json	(rejected hunks)
-@@ -1,5 +1,5 @@
- {
--  "description": "One-shot reminders and prayer-time reminders for the person in this conversation.\n\n'set' with 'when' (\"in 30m\", \"21:30\", \"tomorrow 08:00\", or an ISO timestamp) and 'text' reminds them\nonce, in their own time zone, into this chat - and says it is late if it fires after the bot was off.\n'list' / 'cancel' manage theirs; 'prayer_set' (their city, or latitude+longitude) nudges before each\nadhan and asks after it; 'prayed' records that they prayed; 'prayer_off' stops the nudges.\nEach person's reminders are theirs alone.",
-+  "description": "One-shot reminders, repeating reminders, and prayer-time reminders for the person in this conversation.\n\n'set' with 'when' (\"in 30m\", \"21:30\", \"tomorrow 08:00\", or an ISO timestamp) or with 'repeat'\n({\"kind\": \"daily\"|\"weekly\"|\"weekdays\"|\"every_days\", \"time\": \"HH:MM\", \"days\": [...], \"every\": N})\nreminds them, in their own time zone, into this chat - and says when it was due if it fires late\nafter the bot was off. 'list' / 'cancel' manage theirs; 'snooze' pushes one back by an interval;\n'dismiss' is done with it. 'prayer_set' (their city, or latitude+longitude) nudges before each\nadhan and asks after it; 'prayed' records that they prayed; 'prayer_off' stops the nudges.\nEach person's reminders are theirs alone.",
-   "name": "reminder",
-   "parameters": {
-     "properties": {
