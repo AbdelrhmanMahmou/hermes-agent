@@ -175,3 +175,8 @@ the old rule now prove the new one - nothing is dropped without being summarized
 an input twice. The journey test is still red: the pass that runs there is the batch preflight, whose
 protected tail holds `PRESSURE_1`, so this rule never reaches it.
 
+**Repo to skills becomes a tool the model can call.** `skills_from_repo` reports what a repository
+could become a skill from, then writes one `SKILL.md` per candidate into the profile's own
+`skills/from-repo-<owner>/` when asked. Deterministic, no model call. Snapshot regenerated; merging
+still needs the core approval.
+

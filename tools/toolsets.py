@@ -157,6 +157,10 @@ TOOLSETS = {
         "What the bot remembers about the person it is talking to, in their own store",
         ["person_memory"],
     ),
+    "skills_from_repo": _ts(
+        "Turn a repository into skills the next turn can load, without a model call",
+        ["skills_from_repo"],
+    ),
     "file": _ts(
         "File manipulation tools: read, write, patch (with fuzzy matching), and "
         "search (content + files)",
