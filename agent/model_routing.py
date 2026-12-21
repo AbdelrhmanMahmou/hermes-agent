@@ -1,0 +1,126 @@
+"""Which model answers which kind of work: one table, a deterministic step, the cheapest capable.
+
+Every caller that picks a model for itself is a place the price can quietly drift upward. This is
+the one place instead: a table that says what each class of work needs, a first step that answers
+without a model call at all where the work is already known (a cache hit, a pattern the parser
+recognised), and a chooser that takes the cheapest candidate that can actually do the job.
+
+Two rules the table encodes:
+
+- **Deterministic before cheap.** Work that a cache or a parser can answer is not sent to a model,
+  whatever the model costs. ``Route.deterministic`` rows return no model at all.
+- **Unknown work never lands on the cheapest.** A class the table does not name takes ``DEFAULT``
+  (standard), so a new caller cannot quietly downgrade itself to a model that cannot do the job.
+
+Cheapest is by the price of a prompt token from the pricing snapshot the rest of the code already
+reads; a candidate with no known price is never chosen over one that has a price.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable, Iterable, Literal, Optional
+
+Tier = Literal["cheap", "standard", "frontier"]
+_TIER_ORDER: dict[str, int] = {"cheap": 0, "standard": 1, "frontier": 2}
+
+
+@dataclass(frozen=True)
+class Route:
+    """What one class of work needs: the least tier that can do it, and whether it needs a model."""
+
+    needs: Tier
+    deterministic: bool = False
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """A model the caller could use, how capable it is, and the provider that prices it."""
+
+    model: str
+    tier: Tier
+    provider: str = ""
+
+
+@dataclass(frozen=True)
+class Decision:
+    """What to use. ``model`` is None when the work needs no model call at all."""
+
+    model: Optional[str]
+    deterministic: bool
+    reason: str
+
+
+# The decision table. Every row is a class of work the bot does, not a call site.
+ROUTES: dict[str, Route] = {
+    # Answered without a model: a cache hit, or a pattern the parser already recognised.
+    "cache_hit": Route("cheap", deterministic=True),
+    "parsed": Route("cheap", deterministic=True),
+    # Small, bounded judgement: no reasoning to speak of, so the cheapest capable model is right.
+    "classify": Route("cheap"),
+    "summarize": Route("cheap"),
+    "extract": Route("cheap"),
+    "title": Route("cheap"),
+    # Conversation and tool driving: needs to hold the thread, not to be the strongest model.
+    "chat": Route("standard"),
+    "tools": Route("standard"),
+    # Code changes and plans: the place where a cheap model costs more than it saves.
+    "code": Route("frontier"),
+}
+DEFAULT = Route("standard")
+
+
+def route_for(task_class: str) -> Route:
+    """The row for a class of work; an unnamed class takes the default rather than the cheapest."""
+    return ROUTES.get(task_class, DEFAULT)
+
+
+def price_of(model: str, provider: str = "") -> Optional[float]:
+    """USD per million prompt tokens from the pricing snapshot, or None when it is unknown.
+
+    The provider matters: the same model id can resolve to different prices, and several routes
+    only resolve at all when their provider is named."""
+    try:
+        from agent.usage_pricing import get_pricing_entry
+
+        entry = get_pricing_entry(model, provider=provider or None)
+        cost = getattr(entry, "input_cost_per_million", None)
+        return float(cost) if cost is not None else None
+    except Exception:
+        return None
+
+
+def choose(
+    task_class: str,
+    candidates: Iterable[Candidate],
+    *,
+    price: Callable[..., Optional[float]] = price_of,
+) -> Decision:
+    """The model to use for *task_class*: none at all when it is deterministic, else the cheapest
+    capable candidate. No capable candidate returns a Decision with no model and says why, so the
+    caller keeps whatever it had rather than being handed something that cannot do the job."""
+    route = route_for(task_class)
+    if route.deterministic:
+        return Decision(None, True, f"{task_class} is answered without a model call")
+    capable = [c for c in candidates if _TIER_ORDER[c.tier] >= _TIER_ORDER[route.needs]]
+    if not capable:
+        return Decision(
+            None,
+            False,
+            f"no candidate reaches the {route.needs} tier {task_class} needs",
+        )
+    priced = [(price(c.model, c.provider), index, c) for index, c in enumerate(capable)]
+    known = [row for row in priced if row[0] is not None]
+    if not known:
+        # Nothing priced: keep the caller's own order rather than inventing a ranking.
+        return Decision(
+            capable[0].model,
+            False,
+            f"no candidate has a known price; first in order for {task_class}",
+        )
+    cost, _, chosen = min(known, key=lambda row: (row[0], row[1]))
+    return Decision(
+        chosen.model,
+        False,
+        f"cheapest {chosen.tier} model for {task_class} at {cost}/M prompt tokens",
+    )

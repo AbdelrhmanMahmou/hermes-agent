@@ -185,3 +185,9 @@ assertion is relaxed on purpose - a continuation pass is correct when the first 
 enough - and the fixture's weight moved into the second exchange so the overflow lands two turns
 later, with the heavy exchange in the reclaimable middle. Both restart modes green.
 
+**One table decides which model answers which work.** `agent/model_routing.py`: deterministic rows
+(`cache_hit`, `parsed`) call no model; `classify`/`summarize`/`extract`/`title` take the cheapest
+capable model; `chat`/`tools` standard; `code` frontier; an unnamed class takes standard, never the
+cheapest. Cheapest is by the pricing snapshot, provider included. No caller consults it yet - wiring
+each call site is the next slice - and the commit says so.
+
