@@ -76,6 +76,9 @@ _FAILED_PASS_BACKOFF_SECONDS = 60.0
 _slots = threading.BoundedSemaphore(2)
 # How often a compaction waiting on a running pass re-checks cancellation and the deadline.
 _WAIT_POLL_SECONDS = 0.5
+# Bound on the wait at chat close: a pass already dispatched is given this long to publish so its
+# summary is saved for the next agent, and shutdown never waits longer than this for it.
+_CLOSE_WAIT_SECONDS = 5.0
 # Compressor state a summary call leaves behind besides the summary: the main-model fallback after a
 # failed summary model and the warning it raises (the next compaction tries the summary model again,
 # inline or prepared alike). A splice adopts the pass's.
@@ -347,6 +350,12 @@ class PreparedCompaction:
             entry = self._entry if self._entry is not None and self._entry.session_id == session_id else None
             if entry is not None:
                 self._entry = None
+            pending = self._pending
+        if entry is None and pending is not None and pending.window.session_id == session_id:
+            # A pass still running has already had its summary request dispatched: give it a bounded moment
+            # to publish so the next agent of this session splices that summary instead of paying for a
+            # second one. Past the bound it is cancelled exactly as before.
+            entry = self._await_close(pending)
         if entry is not None and compressor._durable_write(
             "patch_session_model_config", "prepared summary", {SAVED_SUMMARY_KEY: _saved_row(entry)},
         ):
@@ -360,6 +369,34 @@ class PreparedCompaction:
             with self._lock:
                 self._entry = entry  # discard() below counts it
         self.discard(reason, code)
+
+    def _await_close(self, pending: _PendingPass) -> Optional[PreparedSummary]:
+        """Wait a bounded moment at chat close for *pending* to publish, and return what it published.
+
+        The pass's summary request is already on the wire, so cancelling it saves only the completion and
+        discards a summary a second compaction would then pay for again. The wait is bounded by
+        ``_CLOSE_WAIT_SECONDS``: past it the caller cancels the pass exactly as before, so a stuck or slow
+        summary can never hold a shutdown open."""
+        deadline = time.monotonic() + _CLOSE_WAIT_SECONDS
+        logger.info(
+            "prepared compaction: waiting for the running pass at close session=%s window=%d-%d",
+            pending.window.session_id, pending.window.compress_start, pending.window.compress_end,
+        )
+        while not pending.done.wait(max(0.0, min(_WAIT_POLL_SECONDS, deadline - time.monotonic()))):
+            if pending.cancelled.is_set():
+                return None
+            if time.monotonic() >= deadline:
+                logger.info(
+                    "prepared compaction: close wait timed out session=%s after %.1fs (%s)",
+                    pending.window.session_id, _CLOSE_WAIT_SECONDS, pending.cancel_reason,
+                )
+                return None
+        with self._lock:
+            entry = self._entry
+            if entry is not None and entry.identities == pending.window.identities:
+                self._entry = None
+                return entry
+        return None
 
     def forget(self, compressor: Any) -> None:
         """/new or /reset: the user ended the chat, so its summary is dropped and its saved copy deleted."""
