@@ -70,6 +70,22 @@ ROUTES: dict[str, Route] = {
 DEFAULT = Route("standard")
 
 
+# Model families whose tier is known by name. Anything else is "standard": a model the table cannot
+# place is never assumed cheap, so an unrecognised name can only ever keep the behaviour it has.
+_CHEAP_MARKERS = ("haiku", "mini", "nano", "flash", "lite", "small", "instant")
+_FRONTIER_MARKERS = ("opus", "o3", "o4", "pro", "ultra")
+
+
+def tier_of(model: str) -> Tier:
+    """How capable a model is, by family name: cheap, frontier, or standard when unknown."""
+    name = str(model or "").lower()
+    if any(marker in name for marker in _CHEAP_MARKERS):
+        return "cheap"
+    if any(marker in name for marker in _FRONTIER_MARKERS):
+        return "frontier"
+    return "standard"
+
+
 def route_for(task_class: str) -> Route:
     """The row for a class of work; an unnamed class takes the default rather than the cheapest."""
     return ROUTES.get(task_class, DEFAULT)

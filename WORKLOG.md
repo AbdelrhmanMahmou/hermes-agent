@@ -191,3 +191,8 @@ capable model; `chat`/`tools` standard; `code` frontier; an unnamed class takes 
 cheapest. Cheapest is by the pricing snapshot, provider included. No caller consults it yet - wiring
 each call site is the next slice - and the commit says so.
 
+**The brief's judge asks the table.** First caller wired to `agent/model_routing`: the judge gathers
+the profile's side-task models (monitor, compression, title_generation), the `classify` row takes the
+cheapest priced one, and with nothing configured the call keeps its old route. Tiers come from a
+family-name heuristic that treats anything unknown as standard, never cheap.
+
