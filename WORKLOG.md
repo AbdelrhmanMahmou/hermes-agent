@@ -220,3 +220,9 @@ tier, minus compression, which keeps its certified path). `_FAST_MODEL_TASKS` in
 group_router, approval, presence_check, reply_register, profile_describer and title_generation. A task
 with no row keeps the main model; an explicit `auxiliary.<task>.model` still wins; `prefer_fast_model`
 overrides either way. One test per task in `tests/agent/test_aux_task_routing.py` (23).
+
+**Repeated work is found by counting.** `tools/skill_candidates.py` turns a session's turns into
+`Step`s and counts repeated tool sequences (windows of one to three turns, at least three runs), so a
+workflow worth a skill shows up as evidence instead of relying on someone remembering to ask for
+`/learn`. Deterministic, no model call, no files written. Detector and 11 tests; the tool that reads
+a session's history and reports candidates is the next slice.
