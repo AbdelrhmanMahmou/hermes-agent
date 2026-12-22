@@ -218,6 +218,12 @@ Enabled for sessions whose source is the desktop app, whichever backend it's con
 | `skill_view` | Skills allow for loading information about specific tasks and workflows, as well as scripts and templates. Load a skill's full content or access its linked files (references, templates, scripts). First call returns SKILL.md content plus a… | — |
 | `skills_list` | List available skills (name + description). Use skill_view(name) to load full content. | — |
 
+## `skill_candidates` toolset
+
+| Tool | Description | Requires environment |
+|------|-------------|----------------------|
+| `skill_candidates` | The work that repeats in this person's recent sessions, as candidates for a skill. Reads the stored transcripts — never a model call — and counts sequences of tool calls, reporting the ones that ran at least a few times with how often, the request that last produced one, and a name to start from. `sessions` sets how far back to read (default 10), `min_count` how often a sequence must repeat (default 3), `limit` how many candidates come back (default 5), and `session_id` reads one session instead of the recent ones. It writes nothing: when a candidate is worth it, the skill is written with `/learn` or `skill_manage`, so it goes through the authoring standards and the security scan. Report a candidate with its count and its last request, so the person can decide quickly. | — |
+
 ## `terminal` toolset
 
 | Tool | Description | Requires environment |

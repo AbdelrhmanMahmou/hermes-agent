@@ -102,6 +102,7 @@ _TOOL_MODULES: tuple[str, ...] = (
     "tools.brief_tool",
     "tools.person_memory_tool",
     "tools.skills_from_repo_tool",
+    "tools.skill_candidates_tool",
     "tools.builtin.files.tool",
     "tools.focus_pane_tool",
     "tools.free_games_tool",

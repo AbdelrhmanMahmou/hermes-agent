@@ -1,0 +1,26 @@
+{
+  "description": "The work that repeats in this person's recent sessions, as candidates for a\nskill. Read from the stored transcripts, not from memory: it counts sequences of tool calls and\nreports the ones that ran at least a few times, with how often and the request that last produced\none.\n\nIt does not write a skill and does not change anything - a candidate is the argument for writing one.\nWhen a candidate is worth it, write the skill with /learn or skill_manage so it goes through the\nauthoring standards and the security scan. Report a candidate to the person with its count and its\nlast request, so they can decide quickly.",
+  "name": "skill_candidates",
+  "parameters": {
+    "properties": {
+      "limit": {
+        "description": "How many candidates to report (default 5).",
+        "type": "integer"
+      },
+      "min_count": {
+        "description": "How often a sequence must repeat to count as a candidate (default 3).",
+        "type": "integer"
+      },
+      "session_id": {
+        "description": "Read one session instead of the recent ones.",
+        "type": "string"
+      },
+      "sessions": {
+        "description": "How many recent sessions to read (default 10).",
+        "type": "integer"
+      }
+    },
+    "required": [],
+    "type": "object"
+  }
+}

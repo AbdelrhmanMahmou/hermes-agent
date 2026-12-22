@@ -48,6 +48,7 @@ _HERMES_CORE_TOOLS = [
     "reminder",
     "free_games",
     "brief",  # rides deferred by default (tools.tool_search.defer): set up once, then runs on its own
+    "skill_candidates",  # what repeats in the last sessions: the evidence for the next /learn
     "kanban_show", "kanban_list",
     "kanban_complete", "kanban_block", "kanban_request_review",
     "kanban_request_changes",
@@ -160,6 +161,10 @@ TOOLSETS = {
     "skills_from_repo": _ts(
         "Turn a repository into skills the next turn can load, without a model call",
         ["skills_from_repo"],
+    ),
+    "skill_candidates": _ts(
+        "The work that repeats in recent sessions, as candidates for a skill",
+        ["skill_candidates"],
     ),
     "file": _ts(
         "File manipulation tools: read, write, patch (with fuzzy matching), and "

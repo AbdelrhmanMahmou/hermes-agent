@@ -226,3 +226,10 @@ overrides either way. One test per task in `tests/agent/test_aux_task_routing.py
 workflow worth a skill shows up as evidence instead of relying on someone remembering to ask for
 `/learn`. Deterministic, no model call, no files written. Detector and 11 tests; the tool that reads
 a session's history and reports candidates is the next slice.
+
+**The repeats reach the model.** `tools/skill_candidates_tool.py` reads the ten most recent
+interactive sessions through the transcript API `session_search` uses, turns each user turn into a
+`Step`, and reports the sequences that repeat with their count, the last request and a `why` line.
+Registered, given its own toolset, put in `_HERMES_CORE_TOOLS`, prompt-surface snapshot regenerated and
+a row added to `tools-reference.md`. Writes nothing: the skill is still written by `/learn` +
+`skill_manage`. 8 tests for the tool, 11 for the detector.

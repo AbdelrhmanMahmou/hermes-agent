@@ -5,7 +5,7 @@
       "stable": 1836,
       "volatile": 1267
     },
-    "tool_tokens": 11375,
+    "tool_tokens": 11666,
     "tools": [
       "browser_cdp",
       "browser_dialog",
@@ -20,6 +20,7 @@
       "read_file",
       "reminder",
       "search_files",
+      "skill_candidates",
       "skill_manage",
       "skill_view",
       "skills_list",
@@ -39,7 +40,7 @@
       "stable": 1225,
       "volatile": 1268
     },
-    "tool_tokens": 11375,
+    "tool_tokens": 11666,
     "tools": [
       "browser_cdp",
       "browser_dialog",
@@ -54,6 +55,7 @@
       "read_file",
       "reminder",
       "search_files",
+      "skill_candidates",
       "skill_manage",
       "skill_view",
       "skills_list",
@@ -73,7 +75,7 @@
       "stable": 1646,
       "volatile": 1266
     },
-    "tool_tokens": 11375,
+    "tool_tokens": 11666,
     "tools": [
       "browser_cdp",
       "browser_dialog",
@@ -88,6 +90,7 @@
       "read_file",
       "reminder",
       "search_files",
+      "skill_candidates",
       "skill_manage",
       "skill_view",
       "skills_list",
@@ -107,7 +110,7 @@
       "stable": 2420,
       "volatile": 1264
     },
-    "tool_tokens": 11455,
+    "tool_tokens": 11747,
     "tools": [
       "browser_cdp",
       "browser_dialog",
@@ -122,6 +125,7 @@
       "read_file",
       "reminder",
       "search_files",
+      "skill_candidates",
       "skill_manage",
       "skill_view",
       "skills_list",
@@ -141,7 +145,7 @@
       "stable": 1225,
       "volatile": 1267
     },
-    "tool_tokens": 11375,
+    "tool_tokens": 11666,
     "tools": [
       "browser_cdp",
       "browser_dialog",
@@ -156,6 +160,7 @@
       "read_file",
       "reminder",
       "search_files",
+      "skill_candidates",
       "skill_manage",
       "skill_view",
       "skills_list",
@@ -175,7 +180,7 @@
       "stable": 1018,
       "volatile": 1268
     },
-    "tool_tokens": 11375,
+    "tool_tokens": 11666,
     "tools": [
       "browser_cdp",
       "browser_dialog",
@@ -190,6 +195,7 @@
       "read_file",
       "reminder",
       "search_files",
+      "skill_candidates",
       "skill_manage",
       "skill_view",
       "skills_list",
@@ -209,7 +215,7 @@
       "stable": 1532,
       "volatile": 1269
     },
-    "tool_tokens": 12031,
+    "tool_tokens": 12322,
     "tools": [
       "browser_cdp",
       "browser_dialog",
@@ -225,6 +231,7 @@
       "read_file",
       "reminder",
       "search_files",
+      "skill_candidates",
       "skill_manage",
       "skill_view",
       "skills_list",
@@ -244,7 +251,7 @@
       "stable": 1244,
       "volatile": 1269
     },
-    "tool_tokens": 11375,
+    "tool_tokens": 11666,
     "tools": [
       "browser_cdp",
       "browser_dialog",
@@ -259,6 +266,7 @@
       "read_file",
       "reminder",
       "search_files",
+      "skill_candidates",
       "skill_manage",
       "skill_view",
       "skills_list",
@@ -278,7 +286,7 @@
       "stable": 1330,
       "volatile": 1269
     },
-    "tool_tokens": 11375,
+    "tool_tokens": 11666,
     "tools": [
       "browser_cdp",
       "browser_dialog",
@@ -293,6 +301,7 @@
       "read_file",
       "reminder",
       "search_files",
+      "skill_candidates",
       "skill_manage",
       "skill_view",
       "skills_list",
