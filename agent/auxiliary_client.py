@@ -28,6 +28,7 @@ from agent.conversation_compression_deadline import compression_call_clock
 from agent.local_prompt_progress import (
     PromptReadingClock, current_prompt_reading_hook, prompt_progress, prompt_reading_hook, with_prompt_progress)
 from agent import auxiliary_call_outcome, auxiliary_error_policy as aux_errors, compression_routing
+from agent import model_routing
 from agent.error_classifier import (
     FailoverReason,
     UNSUPPORTED_PARAM_MARKERS,
@@ -834,14 +835,13 @@ _API_KEY_PROVIDER_AUX_MODELS_FALLBACK: dict[str, str] = {
     # No "deepinfra": its aux model lives on the ProviderProfile (read first).
 }
 
-# Tasks that may opt into ``auxiliary.<task>.prefer_fast_model``.
-_FAST_MODEL_TASKS: frozenset = frozenset({"title_generation"})
+# Tasks on the provider's cheap aux model rather than the main one (the table's cheap rows).
+_FAST_MODEL_TASKS: frozenset = model_routing.CHEAP_AUX_TASKS
 
 
 def _task_prefers_fast_model(task: Optional[str]) -> bool:
-    """Return whether an eligible task explicitly opts into fast-model routing."""
-    return task in _FAST_MODEL_TASKS and is_truthy_value(
-        _get_auxiliary_task_config(task).get("prefer_fast_model"), default=False)
+    """Whether an auxiliary task runs on the provider's fast model; its own config overrides."""
+    return model_routing.aux_task_runs_cheap(task, _get_auxiliary_task_config(task).get("prefer_fast_model"))
 
 
 # Dedicated vision models for direct providers whose main chat model differs. zai: glm-5.3-flash

@@ -5212,7 +5212,7 @@ class TestFastModelTier:
             ac._get_aux_model_for_provider("nous")
         spy.assert_not_called()
 
-    def test_only_titling_is_in_the_fast_tier(self):
+    def test_the_fast_tier_is_the_cheap_rows_of_the_routing_table(self):
         """Compression/vision/search keep 'auto means my chat model'."""
         from agent.auxiliary_client import _FAST_MODEL_TASKS
 

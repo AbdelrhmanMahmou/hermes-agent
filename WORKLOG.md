@@ -210,3 +210,13 @@ that imports the module with no environment set; the routed-route helpers move t
 `agent/compression_routing.py`, taking the file back under its cap and the function back to its
 target complexity. The five environment reads carry reviewed allows with their reason - the updater's
 whole interface is the container env, and it deliberately never imports the app's config loader.
+
+**Every cheap auxiliary task runs on the fast model.** `agent/model_routing.py` gained
+`AUX_TASK_CLASSES` (task -> class of work) and `CHEAP_AUX_TASKS` (the tasks whose row needs the cheap
+tier, minus compression, which keeps its certified path). `_FAST_MODEL_TASKS` in
+`agent/auxiliary_client.py` is now that set instead of a hand-written `{"title_generation"}`, and
+`_task_prefers_fast_model` asks the table, so the step that otherwise hands an aux call the main model
+(`_main_route_target`) takes the provider's aux model for monitor, goal_judge, triage_specifier,
+group_router, approval, presence_check, reply_register, profile_describer and title_generation. A task
+with no row keeps the main model; an explicit `auxiliary.<task>.model` still wins; `prefer_fast_model`
+overrides either way. One test per task in `tests/agent/test_aux_task_routing.py` (23).

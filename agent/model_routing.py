@@ -21,6 +21,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Iterable, Literal, Optional
 
+from utils.env import is_truthy_value
+
 Tier = Literal["cheap", "standard", "frontier"]
 _TIER_ORDER: dict[str, int] = {"cheap": 0, "standard": 1, "frontier": 2}
 
@@ -91,6 +93,55 @@ ROUTES: dict[str, Route] = {
     "code": Route("frontier"),
 }
 DEFAULT = Route("standard")
+
+
+# Which auxiliary task is which class of work. The auxiliary path asks this table instead of keeping
+# its own list, so a task's row and its routing cannot drift apart. A task the map does not name has
+# no row: it keeps the model it already had, and an unrecognised name can never be quietly cheapened.
+AUX_TASK_CLASSES: dict[str, str] = {
+    "title_generation": "title",
+    "monitor": "summarize",
+    "profile_describer": "summarize",
+    "goal_judge": "classify",
+    "triage_specifier": "classify",
+    "group_router": "classify",
+    "approval": "classify",
+    "presence_check": "classify",
+    "reply_register": "classify",
+    # Compression is mapped here so the table answers for it too, but its route is adopted only
+    # through its lane certification (agent/compression_routing.py), never by the generic step.
+    "compression": "summarize",
+}
+
+
+def class_of_aux_task(task: str) -> str:
+    """The class of work an auxiliary task is, or "" when the table has no row for it."""
+    return AUX_TASK_CLASSES.get(str(task or ""), "")
+
+
+# The one auxiliary task that keeps the main model here: compression adopts a route only through its
+# lane certification (agent/compression_routing.py), and a cheap model that cannot certify its lane
+# would cost more than it saves.
+_AUX_TASKS_NOT_ROUTED_CHEAP = frozenset({"compression"})
+
+# Auxiliary tasks that run on the provider's cheap model instead of the main model: every task whose
+# class the table classes as cheap, minus the one above. A task with no row is absent, so an
+# unrecognised task keeps the model it already had.
+CHEAP_AUX_TASKS: frozenset[str] = frozenset(
+    task
+    for task in AUX_TASK_CLASSES
+    if ROUTES[AUX_TASK_CLASSES[task]].needs == "cheap"
+    and task not in _AUX_TASKS_NOT_ROUTED_CHEAP
+)
+
+
+def aux_task_runs_cheap(task: Optional[str], prefer_fast_model: object = None) -> bool:
+    """Whether an auxiliary task runs on the cheap model, and its own config has not said otherwise."""
+    if str(task or "") not in CHEAP_AUX_TASKS:
+        return False
+    if prefer_fast_model is None:
+        return True
+    return is_truthy_value(prefer_fast_model, default=False)
 
 
 # Model families whose tier is known by name. Anything else is "standard": a model the table cannot
