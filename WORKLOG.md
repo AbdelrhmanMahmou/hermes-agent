@@ -233,3 +233,11 @@ interactive sessions through the transcript API `session_search` uses, turns eac
 Registered, given its own toolset, put in `_HERMES_CORE_TOOLS`, prompt-surface snapshot regenerated and
 a row added to `tools-reference.md`. Writes nothing: the skill is still written by `/learn` +
 `skill_manage`. 8 tests for the tool, 11 for the detector.
+
+**A zombie is not a live process group.** `group_has_live_member()` in `hermes_cli/process_identity.py`
+replaces the bare `killpg(pgid, 0)` probe in `_prune_dead_supervised_pgids` and
+`release_process_group_once_empty`: existence first (absent is dead, ambiguous keeps coverage), then
+Linux member states, where only a non-zombie counts as alive. Where `/proc` is unreadable the old
+answer stands. The end-to-end reap tests had been asserting "gone" with `os.kill(pid, 0)`, which a
+zombie answers; they now ask whether the process is running. 49 tests green across the supervisor,
+daemon and process-group suites, 3 of them new.

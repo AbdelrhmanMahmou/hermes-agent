@@ -16,6 +16,7 @@ import signal
 import subprocess
 import sys
 import threading
+from pathlib import Path
 import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -40,12 +41,29 @@ def _supervisor_argv(parent_pgid: int) -> list:
     return ["/bin/sh", SUPERVISOR, str(parent_pgid)]
 
 
+def _is_zombie(pid: int) -> bool:
+    """Whether *pid* is dead but unreaped.
+
+    Where PID 1 does not reap orphans - a container whose init is the app, a sandbox - a killed
+    process keeps its number and ``os.kill(pid, 0)`` keeps succeeding for as long as the host lives.
+    The number answering is not the process running.
+    """
+    if not sys.platform.startswith("linux"):
+        return False
+    try:
+        fields = Path(f"/proc/{pid}/stat").read_text().split()
+    except OSError:
+        return False
+    return len(fields) > 2 and fields[2] == "Z"
+
+
 def _alive(pid: int) -> bool:
+    """A running process: it answers the probe and is not a zombie."""
     try:
         os.kill(pid, 0)
     except (ProcessLookupError, OSError):
         return False
-    return True
+    return not _is_zombie(pid)
 
 
 def _wait_gone(pid: int, timeout: float = 15.0) -> bool:
@@ -985,3 +1003,48 @@ def test_a_supervisor_killed_every_time_it_starts_is_not_restarted_in_a_loop(mon
         for proc in spawned:
             if proc is not None:
                 proc.wait(timeout=10)
+
+
+def test_a_killed_child_left_unreaped_is_not_a_live_group():
+    """Where PID 1 does not reap, a killed child stays a zombie and killpg(pid, 0) keeps answering
+    "alive": the probe has to read the member states, or a dead group is covered forever."""
+    if not sys.platform.startswith("linux"):
+        pytest.skip("reads /proc for the member state")
+    child = subprocess.Popen(
+        [sys.executable, "-c", "pass"], stdin=subprocess.DEVNULL, start_new_session=True
+    )
+    try:
+        child.kill()
+        # Deliberately no wait(): nobody reaps this child, exactly as in a container whose init is
+        # the app. Wait only for the kernel to finish the transition to zombie.
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and not _is_zombie(child.pid):
+            time.sleep(0.01)
+        try:
+            os.killpg(child.pid, 0)  # windows-footgun: ok — posix-marked module
+            number_exists = True
+        except ProcessLookupError:
+            number_exists = False
+        assert number_exists, "the unreaped child should still hold its group number"
+        assert process_identity.group_has_live_member(child.pid) is False
+    finally:
+        child.wait(timeout=10)
+
+
+def test_a_running_child_is_a_live_group():
+    child = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        stdin=subprocess.DEVNULL, start_new_session=True,
+    )
+    try:
+        wait_until(lambda: process_identity.group_has_live_member(child.pid),
+                   what="the running child's group to read as live")
+    finally:
+        child.kill()
+        child.wait(timeout=10)
+
+
+def test_a_group_number_nobody_holds_is_not_alive():
+    gone = subprocess.Popen([sys.executable, "-c", "pass"], stdin=subprocess.DEVNULL, start_new_session=True)
+    gone.wait(timeout=10)  # reaped by this test: the number is free again
+    assert process_identity.group_has_live_member(gone.pid) is False

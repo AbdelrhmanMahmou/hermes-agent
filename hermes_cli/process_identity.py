@@ -1013,20 +1013,60 @@ def is_owner_death_supervisor(argv: Sequence[str]) -> bool:
     return list(argv[1:2]) == [str(_SUPERVISOR_SCRIPT)]
 
 
+def group_has_live_member(pgid: int) -> bool:
+    """Whether any process in ``pgid`` is still running. A zombie is dead: it holds the number, not
+    the work.
+
+    ``killpg(pgid, 0)`` answers "does the number still exist", and where PID 1 does not reap orphans
+    - a container whose init is the app, a sandbox - a killed child stays a zombie for as long as the
+    host lives. Probing only that way reports a dead group as alive, so a registration is never
+    pruned and a released group is never released; the supervisor then still TERMs the number, and a
+    recycled pgid can hand it someone else's processes. The existence probe decides first (it is the
+    only answer off Linux, and an ambiguous one keeps the coverage); Linux then adds member states:
+    R/S/D and the rest are alive, Z is dead.
+    """
+    try:
+        os.killpg(pgid, 0)  # windows-footgun: ok — POSIX-only, callers return early on nt
+    except ProcessLookupError:
+        return False
+    except (PermissionError, OSError):
+        # Exists but not ours to signal, or the probe failed: keep it — dropping coverage on an
+        # ambiguous answer is the more expensive mistake.
+        return True
+    if not sys.platform.startswith("linux"):
+        return True
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return True  # cannot tell: keep the coverage rather than assume the group is gone
+    wanted = str(pgid).encode()
+    seen = False
+    for name in names:
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{name}/stat", "rb") as handle:
+                stat = handle.read()
+        except OSError:
+            continue
+        # ``pid (comm) state ppid pgrp ...``: comm may hold spaces and parentheses, so cut at the
+        # last ')' and read the fields after it.
+        try:
+            fields = stat[stat.rindex(b")") + 2:].split()
+        except ValueError:
+            continue
+        if len(fields) >= 3 and fields[2] == wanted:
+            seen = True
+            if fields[0] != b"Z":
+                return True
+    return not seen  # nothing in /proc to judge: trust the existence probe
+
+
 def _prune_dead_supervised_pgids() -> set:
     """Forget supervised groups with no members left; return what went. Caller holds
     ``_supervisor_lock``. Signal 0 is a pure existence probe (cannot terminate anything). It
     narrows, but cannot close, the window where a dead group's pgid is recycled before we notice."""
-    stale = set()
-    for pgid in list(_supervised_pgids):
-        try:
-            os.killpg(pgid, 0)  # windows-footgun: ok — POSIX-only, callers return early on nt
-        except ProcessLookupError:
-            stale.add(pgid)
-        except (PermissionError, OSError):
-            # Exists but not ours to signal, or the probe failed: keep it — dropping coverage on
-            # an ambiguous answer is the more expensive mistake.
-            pass
+    stale = {pgid for pgid in list(_supervised_pgids) if not group_has_live_member(pgid)}
     _supervised_pgids.difference_update(stale)
     return stale
 
@@ -1055,13 +1095,9 @@ def release_process_group_once_empty(pgid: int, *, proc=None, timeout: float = 1
                 proc.poll()
             except OSError:
                 pass
-        try:
-            os.killpg(pgid, 0)  # windows-footgun: ok — POSIX-only, returned above; existence probe
-        except ProcessLookupError:
+        if not group_has_live_member(pgid):
             release_process_groups([pgid])
             return True
-        except OSError:
-            pass  # exists but not ours to probe: keep covering it
         if time.monotonic() >= deadline:
             return False
         time.sleep(0.05)

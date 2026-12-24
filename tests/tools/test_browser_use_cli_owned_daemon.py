@@ -20,11 +20,9 @@ from tools import browser_use_cli
 
 
 def _group_alive(pgid: int) -> bool:
-    try:
-        os.killpg(pgid, 0)  # windows-footgun: ok — posix-marked test
-    except (ProcessLookupError, PermissionError):  # macOS: EPERM for a group left with only zombies
-        return False
-    return True
+    """A live member, not merely the number: where PID 1 does not reap, a killed daemon stays a
+    zombie and ``killpg(pgid, 0)`` keeps answering "alive" for as long as the host lives."""
+    return process_identity.group_has_live_member(pgid)
 
 pytestmark = pytest.mark.platforms("posix")
 
