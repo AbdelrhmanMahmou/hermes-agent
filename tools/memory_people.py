@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes_constants import get_hermes_home
-from tools.memory_tool_store import ENTRY_DELIMITER, _scan_memory_content
+from tools.memory_tool_store import ENTRY_DELIMITER, MemoryStore, _scan_memory_content
 from utils import atomic_write_text
 
 DEFAULT_CHAR_LIMIT = 2200
@@ -67,8 +67,23 @@ class PersonMemory:
     def used(self) -> int:
         return len(self.text())
 
+    def _lock(self):
+        """The profile store's portable lock, on this person's file.
+
+        A read-modify-write without it loses a concurrent write: two workers (a turn and a
+        subagent, two chats) each load the file, each append, and the second save erases the
+        first. The lock is taken on a separate .lock file so the store itself can still be
+        atomically replaced, and the file is re-read inside it.
+        """
+        return MemoryStore._file_lock(self.path)
+
     def add(self, text: str) -> dict[str, Any]:
         """Add one entry, unless it is empty, poisoned, already there, or would break the budget."""
+        with self._lock():
+            self.load()
+            return self._add(text)
+
+    def _add(self, text: str) -> dict[str, Any]:
         entry = " ".join(str(text or "").split())
         if not entry:
             return {"success": False, "error": "the entry is empty"}
@@ -90,6 +105,11 @@ class PersonMemory:
 
     def forget(self, text: str) -> dict[str, Any]:
         """Drop the entry that starts with *text*; the first match wins, as the profile store does."""
+        with self._lock():
+            self.load()
+            return self._forget(text)
+
+    def _forget(self, text: str) -> dict[str, Any]:
         wanted = " ".join(str(text or "").split())
         for index, entry in enumerate(self.entries):
             if entry == wanted or entry.startswith(wanted):

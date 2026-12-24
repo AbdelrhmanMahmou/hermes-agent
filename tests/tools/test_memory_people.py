@@ -83,3 +83,25 @@ def test_the_default_directory_is_under_hermes_home(tmp_path, monkeypatch):
     memory = PersonMemory("telegram-42")
     memory.add("ships on Fridays")
     assert (tmp_path / "memories" / "people" / "telegram-42.md").is_file()
+
+
+def test_a_write_from_another_worker_is_not_lost(tmp_path):
+    """Two workers holding the same person's store: the second write must not erase the first."""
+    from tools.memory_people import PersonMemory
+
+    first = PersonMemory("k", directory=tmp_path)
+    second = PersonMemory("k", directory=tmp_path)  # loaded before the first worker wrote
+    assert first.add("likes tea")["success"] is True
+    assert second.add("ships on Fridays")["success"] is True
+    assert PersonMemory("k", directory=tmp_path).entries == ["likes tea", "ships on Fridays"]
+
+
+def test_a_forget_from_another_worker_keeps_the_new_entry(tmp_path):
+    from tools.memory_people import PersonMemory
+
+    first = PersonMemory("k", directory=tmp_path)
+    first.add("likes tea")
+    second = PersonMemory("k", directory=tmp_path)
+    first.add("ships on Fridays")
+    second.forget("likes tea")
+    assert PersonMemory("k", directory=tmp_path).entries == ["ships on Fridays"]
