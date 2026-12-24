@@ -32,8 +32,31 @@ class RuffFile:
     errors: list[str] = field(default_factory=list)
 
 
-def pinned_version(repo: Path) -> str:
-    data = tomllib.loads((repo / "pyproject.toml").read_text(encoding="utf-8-sig"))
+def pyproject_text(repo: Path, rev: str | None = None) -> str:
+    """pyproject.toml as the gate should read it: the working tree, else the commit being checked.
+
+    A sparse checkout (``git sparse-checkout set --cone <dir>``, which the ty gate supports) has no
+    pyproject.toml in the working tree at all, so reading it directly crashed the gate with
+    FileNotFoundError instead of checking the commit it was asked about.
+    """
+    path = repo / "pyproject.toml"
+    if path.is_file():
+        return path.read_text(encoding="utf-8-sig")
+    if rev:
+        shown = subprocess.run(
+            ["git", "show", f"{rev}:pyproject.toml"],
+            cwd=repo, capture_output=True, text=True, timeout=60, check=False,
+            stdin=subprocess.DEVNULL,
+        )
+        if shown.returncode == 0 and shown.stdout:
+            return shown.stdout
+    raise RuntimeError(
+        f"{path} is not in this checkout (a sparse checkout?) and no commit supplied it"
+    )
+
+
+def pinned_version(repo: Path, rev: str | None = None) -> str:
+    data = tomllib.loads(pyproject_text(repo, rev))
     for spec in data.get("dependency-groups", {}).get("dev", []):
         if isinstance(spec, str) and spec.startswith("ruff=="):
             return spec.split("==", 1)[1].strip()

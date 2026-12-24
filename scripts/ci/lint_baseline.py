@@ -35,7 +35,7 @@ from scripts.ci.lint_diff_context import (
     slice_line_tokens as _slice_line_tokens,
 )
 from scripts.code_health import gitio
-from scripts.code_health.ruff_runner import pinned_version
+from scripts.code_health.ruff_runner import pinned_version, pyproject_text
 
 KEY_SCHEMA_VERSION = "v2"
 # Shared ty gate policy used by both .github/workflows/lint.yml and scripts/check so they cannot drift.
@@ -129,8 +129,8 @@ def _validate_version(tool: str, version: str) -> str:
     return version
 
 
-def pinned_ty_version(repo: Path) -> str:
-    data = tomllib.loads((repo / "pyproject.toml").read_text(encoding="utf-8-sig"))
+def pinned_ty_version(repo: Path, rev: str | None = None) -> str:
+    data = tomllib.loads(pyproject_text(repo, rev))
     for spec in data.get("dependency-groups", {}).get("dev", []):
         if isinstance(spec, str) and spec.startswith("ty=="):
             return _validate_version("ty", spec.split("==", 1)[1].strip())
@@ -174,8 +174,8 @@ def resolve_ty(pin: str) -> list[str]:
 
 def compute_key(repo: Path, base_sha: str, ty_version: str | None = None) -> dict[str, str]:
     sha = _resolve_sha(repo, base_sha)
-    ruff_ver = _validate_version("ruff", pinned_version(repo))
-    ty_ver = _validate_version("ty", ty_version) if ty_version else pinned_ty_version(repo)
+    ruff_ver = _validate_version("ruff", pinned_version(repo, sha))
+    ty_ver = _validate_version("ty", ty_version) if ty_version else pinned_ty_version(repo, sha)
     cfg_hash = _config_hash(repo)
     key = f"lint-baseline-{KEY_SCHEMA_VERSION}-ruff{ruff_ver}-ty{ty_ver}-{cfg_hash}-{sha}"
     return {
@@ -769,7 +769,7 @@ def cmd_ty_gate(args: argparse.Namespace) -> int:
         print(f"ty gate: 0 files changed vs {base_sha[:12]} (ok)")
         return 0
     try:
-        pin = pinned_ty_version(repo) if args.ty_bin == "ty" else None
+        pin = pinned_ty_version(repo, base_sha) if args.ty_bin == "ty" else None
         ty_cmd: str | list[str] = resolve_ty(pin) if pin is not None else args.ty_bin
         # Overlap tokenization with ty, but never hold two full type graphs in memory.
         with _ty_analysis_python(args.ty_python) as ty_python, ThreadPoolExecutor(max_workers=1) as pool:
