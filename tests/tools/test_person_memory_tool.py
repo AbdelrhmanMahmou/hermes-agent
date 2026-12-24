@@ -56,3 +56,21 @@ def test_an_unknown_action_and_an_empty_entry_are_refused(home, monkeypatch):
     _as(monkeypatch, "telegram", "42")
     assert "unknown action" in tool.person_memory_tool("remember", "x")
     assert "needs the entry" in tool.person_memory_tool("add", "  ")
+
+
+def test_a_gateway_turn_with_no_identified_person_is_refused(home, monkeypatch):
+    """No user id on a real platform means every such turn would share one "unknown" store, where
+    one person reads what another wrote. Refusing is the only answer that cannot leak."""
+    _as(monkeypatch, "telegram", "unknown")
+    for action in ("list", "add", "forget"):
+        payload = json.loads(tool.person_memory_tool(action, "likes tea"))
+        assert "error" in payload, action
+        assert "identif" in payload["error"].lower(), action
+    assert not (home / "telegram-unknown.md").exists(), "nothing may be written for an unidentified turn"
+
+
+def test_a_local_turn_with_no_platform_keeps_its_single_store(home, monkeypatch):
+    """A CLI run has no gateway identity and only one person: that store stays usable."""
+    _as(monkeypatch, "", "unknown")
+    assert json.loads(tool.person_memory_tool("add", "ships on Fridays"))["success"] is True
+    assert json.loads(tool.person_memory_tool("list"))["entries"] == ["ships on Fridays"]

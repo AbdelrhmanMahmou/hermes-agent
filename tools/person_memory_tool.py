@@ -9,7 +9,7 @@ was.
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Optional
 
 from gateway.user_scope import scope_from_env
 from tools.memory_people import PersonMemory, key_for
@@ -18,16 +18,30 @@ from tools.registry import registry, tool_error
 ACTIONS = ("add", "forget", "list")
 
 
-def _key() -> str:
-    scope = scope_from_env()
-    return key_for(scope.identity.platform, scope.identity.user_id)
+def _key() -> Optional[str]:
+    """The store key for this turn, or None when the turn has no identified person.
+
+    The runtime exports the authenticated sender. A gateway turn without one would otherwise land on
+    a single "unknown" store that every such turn shares, where one person reads what another wrote,
+    so it is refused instead. A local run (no platform at all) has one person, and its store stays.
+    """
+    identity = scope_from_env().identity
+    if identity.platform and identity.user_id == "unknown":
+        return None
+    return key_for(identity.platform, identity.user_id)
 
 
 def person_memory_tool(action: str = "list", entry: str = "") -> str:
     """Run one action against the caller's own memory."""
     if action not in ACTIONS:
         return tool_error(f"unknown action {action!r}; use one of {', '.join(ACTIONS)}")
-    memory = PersonMemory(_key())
+    key = _key()
+    if key is None:
+        return tool_error(
+            "this turn has no identified person, so per-person memory is unavailable: "
+            "a shared store would let one person read another's notes"
+        )
+    memory = PersonMemory(key)
     if action == "list":
         return json.dumps(
             {

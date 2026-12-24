@@ -241,3 +241,9 @@ Linux member states, where only a non-zombie counts as alive. Where `/proc` is u
 answer stands. The end-to-end reap tests had been asserting "gone" with `os.kill(pid, 0)`, which a
 zombie answers; they now ask whether the process is running. 49 tests green across the supervisor,
 daemon and process-group suites, 3 of them new.
+
+**An unidentified turn gets no memory.** `person_memory` refused nothing: a gateway turn whose
+runtime identity was missing landed on `telegram-unknown.md`, one store shared by every such turn -
+a silent cross-person leak in the one tool that promises otherwise. It now returns an error for a
+platform with no user id (all three actions, nothing written), and keeps its single store for a local
+run with no platform. 15 tests.
