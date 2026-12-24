@@ -14,6 +14,7 @@ from contextlib import ExitStack
 from typing import Any, Optional
 
 from hermes_constants import get_hermes_home
+from persistence.conversation.messages import TranscriptRead
 from persistence.conversation.sessions import RecentBrowseQuery
 from persistence_assembly import open_persistence_reader
 from tools.registry import registry, tool_error
@@ -113,11 +114,16 @@ def _read_steps(session_ids: list[str], *, reader: Optional[Any] = None) -> tupl
         steps: list[Step] = []
         read = 0
         for session_id in session_ids:
-            rows = list(persistence.messages.read_transcript(session_id))
+            # Bounded read: a long session can hold hundreds of thousands of rows, and the detector
+            # only needs the newest turns. Reading the whole transcript to keep the last 400 built
+            # the whole thing in memory first, which is the cost this avoids.
+            rows = persistence.messages.read_transcript(
+                session_id, TranscriptRead(latest=True, limit=MAX_MESSAGES_PER_SESSION)
+            )
             if not rows:
                 continue
             read += 1
-            steps.extend(steps_from_rows(rows[-MAX_MESSAGES_PER_SESSION:]))
+            steps.extend(steps_from_rows(rows))
         return steps, read
     finally:
         if handles is not None:
@@ -138,10 +144,14 @@ def skill_candidates_tool(
     try:
         session_ids = [session_id] if session_id else None
         if session_ids is None:
+            # One reader for the listing and the reads: two SQLite readers on the same file for one
+            # answer is a connection and a lock held for nothing.
             with open_persistence_reader(get_hermes_home()) as persistence:
                 persistence.ready()
                 session_ids = _recent_session_ids(persistence, sessions)
-        steps, read = _read_steps(session_ids)
+                steps, read = _read_steps(session_ids, reader=persistence)
+        else:
+            steps, read = _read_steps(session_ids)
     except (ImportError, OSError, RuntimeError, ValueError) as exc:
         return tool_error(f"could not read the session store: {exc}", success=False)
     found = find_candidates(steps, min_count=min_count, max_window=DEFAULT_MAX_WINDOW)

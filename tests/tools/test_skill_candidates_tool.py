@@ -115,3 +115,52 @@ def test_a_broken_store_is_an_error_not_a_traceback(monkeypatch):
     payload = json.loads(skill_candidates_tool(session_id="s1"))
     assert "success" in payload
     assert "store locked" in json.dumps(payload)
+
+
+class FakeTranscript:
+    """A store whose read_transcript records the request it was given."""
+
+    def __init__(self, rows):
+        self.rows = rows
+        self.requests = []
+
+    def read_transcript(self, session_id, request=None):
+        self.requests.append((session_id, request))
+        if request is not None and getattr(request, "limit", None):
+            return tuple(self.rows[-request.limit:])
+        return tuple(self.rows)
+
+
+class FakePersistence:
+    def __init__(self, rows):
+        self.messages = FakeTranscript(rows)
+
+    def ready(self):
+        return True
+
+
+def _browsing_rows(turns):
+    rows = []
+    for i in range(turns):
+        rows.append(Row("user", f"check site {i}"))
+        rows.append(Row("assistant", "", tool_calls=[_call("browser"), _call("read_page")]))
+    return rows
+
+
+def test_a_session_is_read_bounded_not_end_to_end():
+    """A 400K-message session must not be materialised to keep its last 400 rows."""
+    store = FakePersistence(_browsing_rows(5))
+    mod._read_steps(["s1"], reader=store)
+    (session_id, request), = store.messages.requests
+    assert session_id == "s1"
+    assert request is not None, "the read must carry a bounded request"
+    assert request.latest is True
+    assert request.limit == mod.MAX_MESSAGES_PER_SESSION
+
+
+def test_the_bounded_read_still_yields_the_repeats():
+    store = FakePersistence(_browsing_rows(6))
+    steps, read = mod._read_steps(["s1"], reader=store)
+    assert read == 1
+    assert len(steps) == 6
+    assert steps[0].tools == ("browser", "read_page")
