@@ -13,6 +13,7 @@ person (`tools/skills_tool` owns install/validation; pointing it at this output 
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -76,13 +77,19 @@ def _runnable(directory: Path) -> tuple[str, ...]:
 
 
 def find_units(repo: Path, max_depth: int = 2) -> list[Unit]:
-    """The candidate procedures under *repo*: the repo itself, and its subdirectories to *max_depth*."""
+    """The candidate procedures under *repo*: the repo itself, and its subdirectories to *max_depth*.
+
+    The walk prunes: it stops at *max_depth* and never enters a skipped directory, so a repository
+    with a ``node_modules`` or a ``.venv`` costs one ``scandir`` instead of being enumerated in full
+    and filtered afterwards.
+    """
     units: list[Unit] = []
     root = Path(repo)
-    for directory in sorted({root, *(p for p in root.rglob("*") if p.is_dir())}):
+    for current, subdirs, _files in os.walk(root):
+        directory = Path(current)
+        depth = len(directory.relative_to(root).parts)
+        subdirs[:] = sorted(name for name in subdirs if name not in SKIP and depth < max_depth)
         if any(part in SKIP for part in directory.relative_to(root).parts):
-            continue
-        if len(directory.relative_to(root).parts) > max_depth:
             continue
         readme = next(
             (directory / name for name in MARKERS if (directory / name).is_file()), None
@@ -90,7 +97,7 @@ def find_units(repo: Path, max_depth: int = 2) -> list[Unit]:
         runnable = _runnable(directory)
         if readme is not None and runnable:
             units.append(Unit(directory, readme, runnable))
-    return units
+    return sorted(units, key=lambda unit: str(unit.path))
 
 
 def _title_and_body(readme: Path) -> tuple[str, list[str]]:

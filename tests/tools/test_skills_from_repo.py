@@ -1,6 +1,7 @@
 """Repo to skills: which directories are procedures, and the SKILL.md each one becomes."""
 
 import textwrap
+from pathlib import Path
 
 from tools.skills_from_repo import describe, extract, find_units, render_skill
 
@@ -91,3 +92,33 @@ def test_a_huge_readme_does_not_become_a_huge_skill(tmp_path):
     skill = render_skill(find_units(repo)[0])
     assert len(skill) < MAX_BODY_CHARS + 2_000
     assert "Truncated" in skill
+
+
+def test_the_walk_stops_at_the_depth_it_judges(tmp_path, monkeypatch):
+    """A repository can be huge below the depth the extractor reads: node_modules alone is thousands
+    of directories. The walk must prune, not enumerate everything and filter afterwards."""
+    import os as _os
+
+    from tools import skills_from_repo
+
+    repo = tmp_path / "repo"
+    (repo / "node_modules" / "a" / "b" / "c" / "d").mkdir(parents=True)
+    (repo / "node_modules" / "a" / "b" / "c" / "d" / "README.md").write_text("# deep\n", encoding="utf-8")
+    (repo / "node_modules" / "a" / "b" / "c" / "d" / "Makefile").write_text("all:\n", encoding="utf-8")
+    (repo / "pkg").mkdir()
+    (repo / "pkg" / "README.md").write_text("# Pkg\n", encoding="utf-8")
+    (repo / "pkg" / "Makefile").write_text("all:\n", encoding="utf-8")
+
+    visited = []
+    real_scandir = _os.scandir
+
+    def recording_scandir(path="."):
+        visited.append(str(path))
+        return real_scandir(path)
+
+    monkeypatch.setattr(skills_from_repo.os, "scandir", recording_scandir)
+    units = skills_from_repo.find_units(repo)
+    assert [unit.name for unit in units] == ["pkg"]
+    deepest = max(len(Path(v).relative_to(repo).parts) for v in visited if Path(v) != repo)
+    assert deepest <= 2, visited
+    assert not any("node_modules" in Path(v).parts for v in visited), visited
