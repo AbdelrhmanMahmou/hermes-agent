@@ -78,3 +78,16 @@ def test_an_empty_readme_still_produces_a_skill(tmp_path):
     (only,) = find_units(tmp_path)
     text = render_skill(only)
     assert "README is the procedure" in text
+
+
+def test_a_huge_readme_does_not_become_a_huge_skill(tmp_path):
+    """A README can be any size; the skill it produces is read by a prompt, so it is bounded."""
+    from tools.skills_from_repo import MAX_BODY_CHARS, find_units, render_skill
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "Makefile").write_text("all:\n\t@true\n", encoding="utf-8")
+    (repo / "README.md").write_text("# Big\n" + ("step line\n" * 200_000), encoding="utf-8")
+    skill = render_skill(find_units(repo)[0])
+    assert len(skill) < MAX_BODY_CHARS + 2_000
+    assert "Truncated" in skill

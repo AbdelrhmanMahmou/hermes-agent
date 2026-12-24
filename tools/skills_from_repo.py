@@ -43,6 +43,11 @@ SKIP = {
     "__pycache__",
 }
 MAX_DESCRIPTION = 60
+# A README can be any size - a generated changelog, a data file that happens to be named README.md,
+# a vendored dump - and its text becomes a SKILL.md a prompt carries. Read a bounded head, and
+# bound what the skill body keeps, so one repository cannot become a multi-megabyte skill.
+MAX_README_CHARS = 64_000
+MAX_BODY_CHARS = 16_000
 _SLUG = re.compile(r"[^a-z0-9]+")
 
 
@@ -89,7 +94,8 @@ def find_units(repo: Path, max_depth: int = 2) -> list[Unit]:
 
 
 def _title_and_body(readme: Path) -> tuple[str, list[str]]:
-    text = readme.read_text(encoding="utf-8", errors="replace")
+    with readme.open("r", encoding="utf-8", errors="replace") as handle:
+        text = handle.read(MAX_README_CHARS)
     lines = [line.rstrip() for line in text.splitlines()]
     title = next(
         (line.lstrip("# ").strip() for line in lines if line.startswith("#")),
@@ -111,6 +117,12 @@ def render_skill(unit: Unit) -> str:
     title, lines = _title_and_body(unit.readme)
     steps = [line for line in lines if line.strip() and not line.startswith("# ")]
     body = "\n".join(steps).strip() or "_The repository's README is the procedure._"
+    if len(body) > MAX_BODY_CHARS:
+        body = (
+            body[:MAX_BODY_CHARS].rstrip()
+            + "\n\n_Truncated: the README is longer than a skill should carry; read the "
+            "repository for the rest._"
+        )
     runs = ", ".join(f"`{name}`" for name in unit.runnable)
     return (
         "---\n"
