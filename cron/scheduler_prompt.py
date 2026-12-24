@@ -54,6 +54,12 @@ def _job_skill_names(job: dict) -> list[str]:
 
 
 _MAX_CONTEXT_CHARS = 8000
+# The request a cron run sends is assembled from state that grows on its own: a pre-run script's
+# stdout, an upstream job's output, a durable notepad, a per-run context. Each part gets a ceiling and
+# so does the assembled prompt, because an unbounded part becomes "the job's request grew too large
+# for the model" once the job has run for a few weeks (field report, 2026-12-24: four jobs).
+_MAX_SCRIPT_OUTPUT_CHARS = 12_000
+_MAX_ASSEMBLED_PROMPT_CHARS = 48_000
 
 _SELF_CONTEXT_INTRO = (
     "The following is this job's most recent non-silent output from a previous run. Use it "
@@ -129,13 +135,19 @@ def _archive_answer(archive: str) -> str | None:
     return answer
 
 
-def _clip_to_context_budget(text: str) -> str:
-    """Clip oversized context head+tail; conclusions and summaries sit at the end."""
-    if len(text) <= _MAX_CONTEXT_CHARS:
+def _clip_to_context_budget(text: str, limit: int = _MAX_CONTEXT_CHARS, note: str = "") -> str:
+    """Clip oversized context head+tail; conclusions and summaries sit at the end.
+
+    The result is never longer than *limit*, marker included: a ceiling the marker can push over is
+    not a ceiling.
+    """
+    if len(text) <= limit:
         return text
-    keep = _MAX_CONTEXT_CHARS // 2
-    omitted = len(text) - 2 * keep
-    return f"{text[:keep]}\n\n[... {omitted} chars omitted ...]\n\n{text[-keep:]}"
+    marker = f"[... {len(text)} chars omitted ...]"
+    if note:
+        marker = f"{marker} {note}"
+    keep = max(0, (limit - len(marker) - 4) // 2)  # the two blank lines around the marker
+    return f"{text[:keep]}\n\n{marker}\n\n{text[len(text) - keep:]}"
 
 
 def _inject_context_from(job: dict, prompt: str) -> tuple[str, bool]:
@@ -327,13 +339,19 @@ def _build_job_prompt(
     """
     user_prompt = str(job.get("prompt") or "")
     if extra_prompt:
-        user_prompt = f"{user_prompt}\n\n## Run Context\n{extra_prompt}"
+        user_prompt = (
+            f"{user_prompt}\n\n## Run Context\n"
+            f"{_clip_to_context_budget(str(extra_prompt), _MAX_SCRIPT_OUTPUT_CHARS)}"
+        )
     prompt = user_prompt
     # Runtime DATA (script stdout, upstream output) legitimately quotes command-shape strings, so it
     # must not be scanned with the strict user-prompt set — see _scan_assembled_cron_prompt.
     has_injected_data = False
     if runtime_data_prompt:
-        prompt = f"{prompt}\n\n## Run Context\n{runtime_data_prompt}"
+        prompt = (
+            f"{prompt}\n\n## Run Context\n"
+            f"{_clip_to_context_budget(str(runtime_data_prompt), _MAX_SCRIPT_OUTPUT_CHARS)}"
+        )
         has_injected_data = True
 
     script_path = job.get("script")
@@ -346,9 +364,15 @@ def _build_job_prompt(
         if success and not script_output:
             return None  # no output → nothing to report, skip the AI call
         if success:
+            # The script decides how much it prints; the prompt does not inherit that. The full text
+            # stays in the run log, and the model is told where it is.
             heading, intro, body = (
                 "Script Output", "The following data was collected by a pre-run script. "
-                                 "Use it as context for your analysis.", script_output)
+                                 "Use it as context for your analysis.",
+                _clip_to_context_budget(
+                    script_output, _MAX_SCRIPT_OUTPUT_CHARS,
+                    note="(the rest of the script's output is in the run log, not here)",
+                ))
         else:
             # The model is told to report this and its reply is delivered to chat, so the captured
             # stderr (a traceback carrying the script's own command line, credentials included)
@@ -375,10 +399,10 @@ def _build_job_prompt(
     prompt = _CRON_HINT + _run_time_line(job) + prompt
     skill_names = _job_skill_names(job)
     if not skill_names:
-        return _scan_assembled_cron_prompt(
+        return _clip_to_context_budget(_scan_assembled_cron_prompt(
             prompt, job, has_skills=False, has_injected_data=has_injected_data,
             user_prompt=user_prompt,
-        )
+        ), _MAX_ASSEMBLED_PROMPT_CHARS, note="(the middle of this request was omitted for length)")
 
     parts = _load_cron_skill_parts(job, skill_names)
     stable_prefix = None
@@ -400,7 +424,9 @@ def _build_job_prompt(
         # Guarded: the scanner may mutate the bytes; mismatch → whole-message caching.
         from agent.prompt_cache_boundary import register_stable_prefix
         register_stable_prefix(stable_prefix)
-    return assembled
+    return _clip_to_context_budget(
+        assembled, _MAX_ASSEMBLED_PROMPT_CHARS,
+        note="(the middle of this request was omitted for length)")
 
 
 def _scan_assembled_cron_prompt(
