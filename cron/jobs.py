@@ -3359,14 +3359,32 @@ def _prune_job_output(job_output_dir: Path, keep: int) -> int:
     return deleted
 
 
+def _redact_job_output(output: str) -> str:
+    """Scrub secrets from a run document before it is stored.
+
+    A run document carries what the job's script printed, what a tool returned and what the model
+    answered - any of which can hold a token. It is written to disk, read back by ``hermes cron
+    runs`` and injected into later prompts as ``context_from``, so it is scrubbed once, here, at the
+    one place every run document is written. A redactor that fails stores a placeholder rather than
+    the raw text: the stored document is the thing that leaks.
+    """
+    try:
+        from agent.redact import redact_sensitive_text
+
+        return redact_sensitive_text(output)
+    except Exception:  # health: allow BLE001 -- a broken redactor must not store the raw text
+        logger.warning("Could not redact a cron run document; storing a placeholder", exc_info=True)
+        return "[REDACTED - redaction failed]"
+
+
 def save_job_output(job_id: str, output: str):
-    """Save job output to file."""
+    """Save job output to file, with secrets redacted."""
     ensure_dirs()
     job_output_dir = _job_output_dir(job_id)
     _ensure_cron_dir(job_output_dir)
     _secure_dir(job_output_dir)
     output_file = job_output_dir / f"{_hermes_now().strftime('%Y-%m-%d_%H-%M-%S')}.md"
-    atomic_write_text(output_file, output, tmp_prefix=".output_", mode=0o600)
+    atomic_write_text(output_file, _redact_job_output(output), tmp_prefix=".output_", mode=0o600)
     _secure_file(output_file)
     # Bound per-job output growth so long-running deploys don't fill the disk (#52383).
     _prune_job_output(job_output_dir, _cron_output_keep())

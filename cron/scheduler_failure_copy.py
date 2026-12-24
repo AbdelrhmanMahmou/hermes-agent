@@ -214,7 +214,7 @@ def script_failed_notice(job_name: str, job_id: str, detail: str = "") -> str:
     )
     return (
         f"{head} The captured output is in {cron_output_dir_display(job_id)} "
-        f"(`hermes cron runs {job_id}`) and may contain credentials the script printed — read it "
+        f"(`hermes cron runs {job_id}`), with secrets redacted before it was stored — read it "
         f"there, then fix the script or source and retry with `hermes cron run {job_id}` "
         f"(or pause it: `hermes cron pause {job_id}`)."
     )
